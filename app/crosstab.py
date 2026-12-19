@@ -16,20 +16,42 @@ from .levels import category_levels, canonical_series
 from .vignette import coerce_scale_numeric
 
 
+def _describe(values: pd.Series, weights: pd.Series) -> dict:
+    """Media, mediana y desviación típica ponderadas (con pesos iguales, las de siempre)."""
+    w = weights[values.index]
+    w = w / w.mean()
+    mean = float((values * w).sum() / w.sum())
+    ordered = values.sort_values()
+    position = w[ordered.index].cumsum()
+    half = w.sum() / 2
+    at = int(position.searchsorted(half * (1 - 1e-12)))
+    median = float(ordered.iloc[at])
+    if at + 1 < len(ordered) and abs(position.iloc[at] - half) < 1e-9 * half:
+        median = (median + float(ordered.iloc[at + 1])) / 2
+    sd = float(((w * (values - mean) ** 2).sum() / (len(values) - 1)) ** 0.5) if len(values) > 1 else None
+    return {"n": int(len(values)), "mean": mean, "median": median, "sd": sd}
+
+
 def build_crosstab(
     df: pd.DataFrame,
     outcome_column: str,
     outcome_label: str,
     group_column: str,
     group_label: str,
+    weight_column: str | None = None,
 ) -> dict:
     """Tabla cruzada de `outcome_column` (filas) por `group_column` (columnas):
     recuento y porcentaje de columna, más un resumen numérico (media,
     mediana, desviación típica) si `outcome_column` se puede tratar como
     escala. Las filas de resultado se ordenan numéricamente si son un código
     de escala (0, 1, 2…) y, si no, por el orden en que aparecen en los datos.
+
+    Con `weight_column`, los porcentajes y las medias van ponderados; los
+    recuentos siguen siendo casos reales.
     """
     sub = df[[outcome_column, group_column]].copy()
+    sub["__w"] = df[weight_column].astype(float) if weight_column else 1.0
+    sub = sub[sub["__w"] > 0]
     sub = sub.dropna(subset=[group_column])
     sub[outcome_column] = sub[outcome_column].astype(object)
     sub = sub.dropna(subset=[outcome_column])
@@ -46,6 +68,7 @@ def build_crosstab(
             "percentages": {},
             "column_totals": {},
             "numeric_summary": None,
+            "weighted": weight_column is not None,
             "n": 0,
         }
 
@@ -54,7 +77,9 @@ def build_crosstab(
 
     counts = pd.crosstab(outcome_str, group_str)
     column_totals = counts.sum(axis=0)
-    percentages = counts.div(column_totals, axis=1) * 100
+    weights = sub["__w"]
+    weighted = pd.crosstab(outcome_str, group_str, values=weights, aggfunc="sum").reindex_like(counts).fillna(0)
+    percentages = weighted.div(weighted.sum(axis=0), axis=1) * 100
 
     group_levels = [g for g in category_levels(sub[group_column]) if g in counts.columns]
     numeric_outcome = coerce_scale_numeric(sub[outcome_column])
@@ -70,22 +95,8 @@ def build_crosstab(
 
     numeric_summary = None
     if is_numeric:
-        numeric_summary = {}
-        overall = numeric_outcome
-        for level in group_levels:
-            values = numeric_outcome[group_str == level]
-            numeric_summary[level] = {
-                "n": int(values.notna().sum()),
-                "mean": float(values.mean()) if len(values) else None,
-                "median": float(values.median()) if len(values) else None,
-                "sd": float(values.std()) if len(values) > 1 else None,
-            }
-        numeric_summary["__total__"] = {
-            "n": int(overall.notna().sum()),
-            "mean": float(overall.mean()) if len(overall) else None,
-            "median": float(overall.median()) if len(overall) else None,
-            "sd": float(overall.std()) if len(overall) > 1 else None,
-        }
+        numeric_summary = {level: _describe(numeric_outcome[group_str == level], weights) for level in group_levels}
+        numeric_summary["__total__"] = _describe(numeric_outcome, weights)
 
     return {
         "outcome_column": outcome_column,
@@ -100,6 +111,7 @@ def build_crosstab(
         },
         "column_totals": {col: int(column_totals[col]) for col in group_levels},
         "numeric_summary": numeric_summary,
+        "weighted": weight_column is not None,
         "n": int(len(sub)),
     }
 
@@ -114,6 +126,7 @@ def build_multi_response_summary(
     items: list[dict],
     group_column: str | None = None,
     group_label: str | None = None,
+    weight_column: str | None = None,
 ) -> dict:
     """Resumen de un conjunto de respuesta múltiple: para cada opción
     (`items`, cada una `{"column", "label", "selected_value"}`), el
@@ -145,10 +158,13 @@ def build_multi_response_summary(
     for mask in selected_masks.values():
         any_selected = any_selected | mask
     valid_base = df[present_cols].notna().any(axis=1) if present_cols else any_selected
+    weights = df[weight_column].astype(float).fillna(0) if weight_column else pd.Series(1.0, index=df.index)
+    valid_base = valid_base & (weights > 0)
     base_n = int(valid_base.sum())
 
     def _summary_for(mask_source: pd.Series) -> dict:
         base = int(mask_source.sum())
+        base_w = float(weights[mask_source].sum())
         rows = []
         for it in items:
             col = it["column"]
@@ -158,7 +174,7 @@ def build_multi_response_summary(
                 "column": col,
                 "label": it.get("label") or col,
                 "n": n,
-                "pct_of_cases": (n / base * 100) if base else None,
+                "pct_of_cases": (float(weights[mask & mask_source].sum()) / base_w * 100 if mask is not None else 0.0) if base else None,
             })
         rows.sort(key=lambda r: r["n"], reverse=True)
         return {"base_n": base, "rows": rows}
@@ -167,6 +183,7 @@ def build_multi_response_summary(
         "base_n": base_n,
         "overall": _summary_for(valid_base)["rows"],
         "by_group": None,
+        "weighted": weight_column is not None,
         "group_column": group_column,
         "group_label": group_label,
     }

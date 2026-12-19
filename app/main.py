@@ -1,8 +1,9 @@
+import json
 import sys
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import Body, FastAPI, File, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -10,12 +11,14 @@ import numpy as np
 import pandas as pd
 
 from . import amce as amcemod
+from . import codebook as codebookmod
 from . import crosstab as crosstabmod
 from . import design_join as designmod
 from . import explain as explainmod
 from . import export as exportmod
 from . import levels as levelsmod
 from . import mapping as mappingmod
+from . import merge as mergemod
 from . import project as projectmod
 from . import reshape as reshapemod
 from . import review as reviewmod
@@ -23,9 +26,11 @@ from . import store
 from . import vignette as vignettemod
 from .readers import read_dataset
 from .schema import (
+    AddedColumn,
     AmceRequest,
     ConjointMappingConfig,
     BatteryEstimateRequest,
+    CodebookApply,
     CrosstabRequest,
     ExperimentCreate,
     ExperimentDuplicate,
@@ -34,6 +39,7 @@ from .schema import (
     LevelsUpdate,
     MissingCodes,
     MultiResponseRequest,
+    OrdinalOutcome,
     RecodeRequest,
     SampleFilter,
     SessionConfig,
@@ -41,6 +47,7 @@ from .schema import (
     VignetteEstimateRequest,
     VignetteMappingConfig,
 )
+from .weights import read_weights
 
 if getattr(sys, "frozen", False):
     BASE_DIR = Path(sys._MEIPASS)  # type: ignore[attr-defined]
@@ -223,6 +230,59 @@ def _recode(session_id: str, payload: RecodeRequest) -> dict:
     return {"columns": _columns(session_id), "new_column": payload.new_column}
 
 
+# ---------- Variables de otro archivo (p. ej. el peso) ----------
+
+
+@app.post("/api/columns/{session_id}/other-file")
+async def inspect_other_file(session_id: str, file: UploadFile = File(...)):
+    """Columnas de otro archivo y cómo emparejarlo con los datos. No guarda nada."""
+    df = _get_df_or_404(session_id)
+    other, labels = _read_or_400(file.filename, await file.read())
+    here, there = mergemod.suggest_keys(df, other)
+    return {"n_rows": int(len(other)), "key_here": here, "key_there": there,
+            "columns": [{"name": c, "label": labels.get(c, c)} for c in other.columns]}
+
+
+@app.post("/api/columns/{session_id}/add")
+async def add_columns(session_id: str, file: UploadFile = File(...), key_here: str = Form(...), key_there: str = Form(...), columns: str = Form(...)):
+    """Añade a los datos las `columns` (lista JSON) del otro archivo."""
+    df = _get_df_or_404(session_id)
+    other, labels = _read_or_400(file.filename, await file.read())
+    try:
+        wanted = [str(c) for c in json.loads(columns)]
+    except (json.JSONDecodeError, TypeError):
+        raise HTTPException(400, "La lista de variables no es válida.")
+    if key_here not in df.columns or key_there not in other.columns or any(c not in other.columns for c in wanted):
+        raise HTTPException(400, "Alguna de las columnas elegidas no existe.")
+    if not wanted:
+        raise HTTPException(400, "Elige al menos una variable.")
+    specs, taken = [], set(df.columns)
+    try:
+        for c in wanted:
+            name, i = c, 2
+            while name in taken:
+                name, i = f"{c}_{i}", i + 1
+            taken.add(name)
+            label = labels.get(c, c)
+            specs.append(AddedColumn(key_column=key_here, new_column=name, label=name if label == c else label,
+                                     values=mergemod.values_by_key(other, key_there, c)))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    matched = int(levelsmod.canonical_series(df[key_here]).isin(set(specs[0].values)).sum())
+    if not matched:
+        raise HTTPException(400, f"Ninguna persona coincide entre «{key_here}» y «{key_there}». Elige otras columnas de identificación.")
+    store.record(session_id, f"Añadir {', '.join(f'«{s.new_column}»' for s in specs)} desde otro archivo")
+    for spec in specs:
+        _add_column(session_id, spec)
+    return {"columns": _columns(session_id), "added": [s.new_column for s in specs], "n_matched": matched, "n_rows": int(len(df))}
+
+
+def _add_column(session_id: str, spec: AddedColumn) -> None:
+    series = mergemod.column_from(store.get_df(session_id), spec.key_column, spec.values)
+    store.add_derived_column(session_id, spec.new_column, series, spec.label)
+    store.remember_added_column(session_id, spec.model_dump())
+
+
 @app.delete("/api/session/{session_id}")
 async def remove_session(session_id: str):
     store.delete_session(session_id)
@@ -271,6 +331,13 @@ def _restore(session_id: str, config: SessionConfig, designs: dict[int, tuple[st
     pueda recrear se explica, sin impedir que se recupere el resto."""
     restored, pending, failed = [], [], []
     existing = set(store.get_df(session_id).columns)
+    for spec in config.added_columns:
+        if spec.new_column in existing:
+            continue
+        if spec.key_column in existing:
+            _add_column(session_id, spec)
+        else:
+            failed.append(f"Variable «{spec.new_column}»: falta la columna «{spec.key_column}».")
     for recode in config.recodes:
         if recode.new_column in existing:
             continue
@@ -312,7 +379,7 @@ async def import_session_config(session_id: str, payload: SessionConfig):
 
 @app.get("/api/session/{session_id}/project")
 async def download_project(session_id: str):
-    config = _config(session_id)
+    config = {**_config(session_id), "added_columns": store.get_added_columns(session_id)}
     designs = {i: e["design_content"] for i, e in enumerate(store.list_experiment_records(session_id)) if e["design_content"]}
     content = projectmod.pack(config, store.get_content(session_id), designs)
     stem = Path(store.get_filename(session_id)).stem
@@ -323,7 +390,7 @@ async def download_project(session_id: str):
 async def open_project(file: UploadFile = File(...)):
     try:
         raw, data, design_files = projectmod.unpack(await file.read())
-        config = SessionConfig(experiments=raw["experiments"], recodes=raw.get("recodes", []))
+        config = SessionConfig(experiments=raw["experiments"], recodes=raw.get("recodes", []), added_columns=raw.get("added_columns", []))
         filename = str(raw["source_filename"])
     except (KeyError, TypeError):
         raise HTTPException(400, "Este archivo no es un proyecto de Cojoint Analyzer.")
@@ -399,6 +466,8 @@ def _compute_long(session_id: str, experiment_id: str, config) -> pd.DataFrame:
     kind = store.get_experiment_kind(session_id, experiment_id)
     df = store.get_filtered_df(session_id, experiment_id)
     if kind == "vignette":
+        if config.weight_column:
+            read_weights(df, config.weight_column)  # si no vale, se dice ahora y no al estimar
         return df
     if kind == "conjoint":
         return reshapemod.wide_to_long(df, config)
@@ -433,6 +502,21 @@ def _summary(session_id: str, experiment_id: str, config, long_df: pd.DataFrame)
     return summary
 
 
+def _check_usable(session_id: str, experiment_id: str, config, long_df: pd.DataFrame) -> None:
+    """Detiene lo que daría un resultado equivocado en vez de solo avisar."""
+    kind = store.get_experiment_kind(session_id, experiment_id)
+    if kind == "conjoint_design":
+        design_df = store.get_experiment_design_df(session_id, experiment_id)
+        n = designmod.join_report(store.get_filtered_df(session_id, experiment_id), design_df, config)["n_conflicts"]
+        if n:
+            raise ValueError(designmod.conflict_message(design_df, config, n))
+    for a in config.attributes:
+        if a.continuous:
+            values = levelsmod.apply_levels(long_df[a.column], a) if kind == "vignette" else long_df[a.name]
+            if values.notna().sum() == 0:
+                raise ValueError(f"«{a.label}» no se puede tratar como número: ninguno de sus valores lo es. Escribe el número en el nombre de cada nivel.")
+
+
 def _apply(session_id: str, experiment_id: str, config) -> dict:
     names = config.attribute_names()
     repeated = sorted({n for n in names if names.count(n) > 1})
@@ -440,8 +524,11 @@ def _apply(session_id: str, experiment_id: str, config) -> dict:
         raise HTTPException(400, f"Hay dos atributos con el mismo nombre: {', '.join(repeated)}. Cambia uno de ellos.")
     try:
         long_df = _compute_long(session_id, experiment_id, config)
+        _check_usable(session_id, experiment_id, config, long_df)
     except HTTPException:
         raise
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     except KeyError as e:
         raise HTTPException(400, f"No existe la columna {e} en el archivo. Elige otra en el paso «Diseño».")
     except Exception as e:
@@ -455,13 +542,17 @@ def _apply(session_id: str, experiment_id: str, config) -> dict:
 
 
 def _apply_and_record(session_id: str, experiment_id: str, config, label: str) -> dict:
-    name = _get_experiment_or_404(session_id, experiment_id)["name"]
-    store.record(session_id, f"{label} «{name}»")
+    """Aplica el cambio y lo apunta en el historial; si falla, no queda rastro."""
+    store.record(session_id, label)
     try:
         return _apply(session_id, experiment_id, config)
     except HTTPException:
         store.discard_last_record(session_id)
         raise
+
+
+def _confirm_label(session_id: str, experiment_id: str) -> str:
+    return f"Confirmar el diseño de «{_get_experiment_or_404(session_id, experiment_id)['name']}»"
 
 
 def _mapping_or_400(session_id: str, experiment_id: str):
@@ -494,11 +585,21 @@ async def design_glimpse(session_id: str, experiment_id: str, payload: dict = Bo
     con sus perfiles y los niveles de cada atributo. No guarda nada."""
     _get_experiment_or_404(session_id, experiment_id)
     kind = store.get_experiment_kind(session_id, experiment_id)
+    notices, weight = [], None
     try:
         config = _MAPPING_MODELS[kind](**payload)
+        if config.weight_column:
+            try:
+                values = read_weights(store.get_filtered_df(session_id, experiment_id), config.weight_column)
+                weight = {"mean": float(values.mean()), "min": float(values.min()), "max": float(values.max()), "n_missing": int((~(values > 0)).sum())}
+            except ValueError as e:
+                notices += reviewmod.from_issues([{"text": str(e), "severity": "warning"}], "weight")
+                config = config.model_copy(update={"weight_column": None})
         long_df = _compute_long(session_id, experiment_id, config)
     except (ValueError, KeyError):
-        return {"attributes": [], "examples": [], "choices": [], "n_people": 0}
+        return {"attributes": [], "examples": [], "choices": [], "n_people": 0, "notices": notices, "weight": weight}
+    if kind == "conjoint_design":
+        notices += reviewmod.from_issues(_issues(session_id, experiment_id, config), "join")
 
     if kind == "vignette":
         values = {a.name: levelsmod.apply_levels(long_df[a.column], a) for a in config.attributes if a.column in long_df.columns}
@@ -508,7 +609,7 @@ async def design_glimpse(session_id: str, experiment_id: str, payload: dict = Bo
     for a in config.attributes:
         if a.name not in values:
             continue
-        counts = values[a.name].value_counts()
+        counts = levelsmod.canonical_series(values[a.name]).value_counts()
         attributes.append({"name": a.name, "label": a.label, "n_missing": int(values[a.name].isna().sum()), "n": int(len(long_df)),
                            "levels": [{"value": v, "n": int(counts[v])} for v in levelsmod.category_levels(values[a.name])]})
 
@@ -518,7 +619,7 @@ async def design_glimpse(session_id: str, experiment_id: str, payload: dict = Bo
         frame = pd.DataFrame(values)
         complete = frame.dropna().index[:20]
         for idx in complete:
-            examples.append({"title": "", "profiles": [{"id": "", "chosen": False, "values": [str(frame.at[idx, a["name"]]) for a in attributes]}],
+            examples.append({"title": "", "profiles": [{"id": "", "chosen": False, "values": [levelsmod.canonical(frame.at[idx, a["name"]]) for a in attributes]}],
                              "outcome": None if outcome is None or pd.isna(long_df.at[idx, outcome]) else levelsmod.canonical(long_df.at[idx, outcome])})
     else:
         answered = long_df[long_df["chosen"].notna()]
@@ -528,12 +629,13 @@ async def design_glimpse(session_id: str, experiment_id: str, payload: dict = Bo
             rows = long_df[long_df["choice_set"] == set_id]
             examples.append({"title": str(rows["task"].iloc[0]), "outcome": None, "profiles": [
                 {"id": r["profile"], "chosen": bool(r["chosen"] == 1) if pd.notna(r["chosen"]) else False,
-                 "values": ["" if pd.isna(r[n]) else str(r[n]) for n in values]} for _, r in rows.iterrows()]})
+                 "values": ["" if pd.isna(r[n]) else levelsmod.canonical(r[n]) for n in values]} for _, r in rows.iterrows()]})
         wins = long_df[long_df["chosen"] == 1]["profile"].value_counts()
         n_sets = int(long_df["choice_set"].nunique())
         choices = [{"label": f"Perfil {p}", "n": int(wins.get(p, 0))} for p in config.profiles]
         choices.append({"label": "Sin respuesta", "n": n_sets - int(wins.sum())})
-    return {"attributes": attributes, "examples": examples, "choices": choices, "n_people": int(len(store.get_filtered_df(session_id, experiment_id)))}
+    return {"attributes": attributes, "examples": examples, "choices": choices, "notices": notices, "weight": weight,
+            "n_people": int(len(store.get_filtered_df(session_id, experiment_id)))}
 
 
 @app.get("/api/experiments/{session_id}/{experiment_id}/review")
@@ -544,8 +646,15 @@ async def review(session_id: str, experiment_id: str):
     df = store.get_filtered_df(session_id, experiment_id)
     if kind == "vignette":
         values = {a.name: levelsmod.apply_levels(df[a.column], a) for a in config.attributes}
-        outcome = vignettemod.coerce_scale_numeric(df[config.outcome_column]) if config.outcome_column in df.columns else None
+        outcome = None
+        if config.outcome_column in df.columns:
+            try:
+                outcome, _ = vignettemod.outcome_numbers(df[config.outcome_column], config.outcome_column in config.ordinal_outcomes)
+            except vignettemod.TextOutcome as e:
+                text_outcome = {"text": f"La pregunta que elegiste responde con texto. {e}", "severity": "warning"}
         items = reviewmod.review_vignette(df, values, config, outcome)
+        if outcome is None and config.outcome_column in df.columns:
+            items = reviewmod.from_issues([text_outcome], "text-outcome") + items
     else:
         columns = None
         if kind == "conjoint":
@@ -561,6 +670,9 @@ async def review(session_id: str, experiment_id: str):
             lost = (report["n_unmatched"] + report["n_missing_key"]) * len(config.tasks) * len(config.profiles)
             items = [i for i in items if not (i["id"].startswith("missing-") and i["n"] <= lost)]
             items = reviewmod.from_issues(join, "join", goto) + items
+    if config.weight_column:
+        label = store.get_labels(session_id).get(config.weight_column, config.weight_column)
+        items = [reviewmod.review_weight(read_weights(df, config.weight_column), config.weight_column, label), *items]
     codes = store.get_experiment_summary(session_id, experiment_id)["missing_codes"]
     return {"items": items, "missing_codes": [{"columns": [c], "values": v} for c, v in codes.items()]}
 
@@ -572,17 +684,21 @@ async def set_missing(session_id: str, experiment_id: str, payload: MissingCodes
     config = _mapping_or_400(session_id, experiment_id)
     store.record(session_id, f"Marcar sin respuesta: {', '.join(payload.values)}" if payload.values else "Recuperar valores sin respuesta")
     store.set_missing_codes(session_id, experiment_id, payload.columns, payload.values)
-    return _apply(session_id, experiment_id, config)
+    try:
+        return _apply(session_id, experiment_id, config)
+    except HTTPException:
+        store.undo(session_id)
+        raise
 
 
 @app.get("/api/experiments/{session_id}/{experiment_id}/levels")
 async def get_levels(session_id: str, experiment_id: str):
     config = _mapping_or_400(session_id, experiment_id)
-    plain = config.model_copy(update={"attributes": [a.model_copy(update={"level_order": [], "level_labels": {}}) for a in config.attributes]})
+    plain = config.model_copy(update={"attributes": [a.model_copy(update={"level_order": [], "level_labels": {}, "continuous": False}) for a in config.attributes]})
     long_df = _compute_long(session_id, experiment_id, plain)
     vignette = store.get_experiment_kind(session_id, experiment_id) == "vignette"
     return {"attributes": [
-        {"name": a.name, "label": a.label, "levels": levelsmod.level_table(long_df[a.column if vignette else a.name], a)}
+        {"name": a.name, "label": a.label, "continuous": a.continuous, "unit": a.unit, "levels": levelsmod.level_table(long_df[a.column if vignette else a.name], a)}
         for a in config.attributes]}
 
 
@@ -591,11 +707,54 @@ async def set_levels(session_id: str, experiment_id: str, payload: LevelsUpdate)
     config = _mapping_or_400(session_id, experiment_id)
     if payload.name not in config.attribute_names():
         raise HTTPException(404, f"No existe el atributo «{payload.name}».")
-    update = {"label": payload.label.strip() or payload.name, "level_order": payload.level_order, "level_labels": payload.level_labels}
+    update = {"label": payload.label.strip() or payload.name, "level_order": payload.level_order, "level_labels": payload.level_labels,
+              "continuous": payload.continuous, "unit": payload.unit}
     new = config.model_copy(update={"attributes": [
         a.model_copy(update=update) if a.name == payload.name else a for a in config.attributes]})
-    store.record(session_id, f"Editar los niveles de «{update['label']}»")
-    return _apply(session_id, experiment_id, new)
+    return _apply_and_record(session_id, experiment_id, new, f"Editar los niveles de «{update['label']}»")
+
+
+@app.post("/api/experiments/{session_id}/{experiment_id}/codebook/read")
+async def read_codebook(session_id: str, experiment_id: str, file: UploadFile = File(...)):
+    """Lee un libro de códigos y propone a qué atributo va cada bloque. No guarda nada."""
+    attributes = (await get_levels(session_id, experiment_id))["attributes"]
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "El archivo supera el límite de 50 MB.")
+    try:
+        blocks = codebookmod.parse(file.filename, content)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception:
+        raise HTTPException(400, "No se pudo leer el libro de códigos. Comprueba que se abre bien en Excel.")
+    known = [{"name": a["name"], "label": a["label"], "values": [v["value"] for v in a["levels"]]} for a in attributes]
+    return {"blocks": codebookmod.match(blocks, known), "attributes": known}
+
+
+@app.post("/api/experiments/{session_id}/{experiment_id}/codebook/apply")
+async def apply_codebook(session_id: str, experiment_id: str, payload: CodebookApply):
+    """Pone las etiquetas de varios atributos de una vez. Los niveles que el
+    libro no menciona conservan el nombre que tuvieran."""
+    config = _mapping_or_400(session_id, experiment_id)
+    unknown = [n for n in payload.labels if n not in config.attribute_names()]
+    if unknown:
+        raise HTTPException(404, f"No existe el atributo «{unknown[0]}».")
+    new = config.model_copy(update={"attributes": [
+        a.model_copy(update={"level_labels": {**a.level_labels, **payload.labels[a.name]},
+                             "label": payload.names.get(a.name, "").strip() or a.label}) if a.name in payload.labels else a
+        for a in config.attributes]})
+    return _apply_and_record(session_id, experiment_id, new, "Etiquetar con un libro de códigos")
+
+
+@app.post("/api/vignette/{session_id}/{experiment_id}/ordinal")
+async def set_ordinal_outcome(session_id: str, experiment_id: str, payload: OrdinalOutcome):
+    """El usuario confirma (o retira) que las respuestas de una pregunta tienen orden."""
+    _require_kind(session_id, experiment_id, "vignette")
+    config = _mapping_or_400(session_id, experiment_id)
+    columns = [c for c in config.ordinal_outcomes if c != payload.column] + ([payload.column] if payload.ordinal else [])
+    label = store.get_labels(session_id).get(payload.column, payload.column)
+    return _apply_and_record(session_id, experiment_id, config.model_copy(update={"ordinal_outcomes": columns}),
+                             f"{'Puntuar por orden' if payload.ordinal else 'Dejar de puntuar'} «{label}»")
 
 
 # ---------- Mapeo y reestructuración (conjuntos de tipo "elección") ----------
@@ -613,7 +772,7 @@ async def suggest_mapping(session_id: str, experiment_id: str):
 async def apply_mapping(session_id: str, experiment_id: str, payload: ConjointMappingConfig):
     _get_experiment_or_404(session_id, experiment_id)
     _require_kind(session_id, experiment_id, "conjoint")
-    return _apply_and_record(session_id, experiment_id, payload, "Confirmar el diseño de")
+    return _apply_and_record(session_id, experiment_id, payload, _confirm_label(session_id, experiment_id))
 
 
 @app.get("/api/reshape/{session_id}/{experiment_id}/preview")
@@ -632,9 +791,15 @@ def _attachment(filename: str) -> dict:
     return {"Content-Disposition": f'attachment; filename="{plain}"{extra}'}
 
 
-def _finish_result(result: dict, config) -> dict:
+def _continuous(config) -> dict[str, float]:
+    return {a.name: a.unit for a in config.attributes if a.continuous}
+
+
+def _finish_result(result: dict, config, column_labels: dict[str, str]) -> dict:
     """Añade las etiquetas visibles, las filas del gráfico y la explicación."""
     labels = {a.name: a.label for a in config.attributes}
+    if result.get("weight"):
+        result["weight"]["label"] = column_labels.get(config.weight_column, config.weight_column)
     for c in result["coefficients"]:
         c["attribute_label"] = labels.get(c["attribute"], c["attribute"])
         if result["scale"] == "logodds":
@@ -690,11 +855,11 @@ async def estimate_amce(session_id: str, experiment_id: str, payload: AmceReques
         raise HTTPException(400, f"Atributo no mapeado: {', '.join(unknown)}.")
 
     try:
-        result = amcemod.run_amce(long_df, payload.method, attributes, payload.baselines)
+        result = amcemod.run_amce(long_df, payload.method, attributes, payload.baselines, _continuous(mapping_config))
     except ValueError as e:
         raise HTTPException(400, str(e))
 
-    return _finish_result(result, mapping_config)
+    return _finish_result(result, mapping_config, store.get_labels(session_id))
 
 
 @app.get("/api/amce/{session_id}/{experiment_id}/crosstab")
@@ -715,8 +880,11 @@ async def choice_crosstab(session_id: str, experiment_id: str):
     long_df = long_df.copy()
     long_df["chosen_label"] = long_df["chosen"].map({1: "Elegido", 0: "No elegido"})
 
+    for attr in mapping_config.attributes:
+        long_df[attr.name] = levelsmod.grouped(long_df[attr.name])
+    weight = "weight" if mapping_config.weight_column else None
     tables = [
-        crosstabmod.build_crosstab(long_df, "chosen_label", "Elegido", attr.name, attr.label or attr.name)
+        crosstabmod.build_crosstab(long_df, "chosen_label", "Elegido", attr.name, attr.label or attr.name, weight)
         for attr in mapping_config.attributes
     ]
     n_profiles = len(mapping_config.profiles)
@@ -742,7 +910,7 @@ async def suggest_vignette(session_id: str, experiment_id: str):
 async def apply_vignette(session_id: str, experiment_id: str, payload: VignetteMappingConfig):
     _get_experiment_or_404(session_id, experiment_id)
     _require_kind(session_id, experiment_id, "vignette")
-    return _apply_and_record(session_id, experiment_id, payload, "Confirmar el diseño de")
+    return _apply_and_record(session_id, experiment_id, payload, _confirm_label(session_id, experiment_id))
 
 
 @app.get("/api/vignette/{session_id}/{experiment_id}/preview")
@@ -750,7 +918,7 @@ async def vignette_preview(session_id: str, experiment_id: str, limit: int = 50)
     _require_kind(session_id, experiment_id, "vignette")
     df = _get_long_df_or_400(session_id, experiment_id)
     mapping_config = store.get_experiment_mapping(session_id, experiment_id)
-    cols = [mapping_config.outcome_column, *[a.column for a in mapping_config.attributes]]
+    cols = [mapping_config.outcome_column, *[a.column for a in mapping_config.attributes], mapping_config.weight_column]
     cols = [c for c in cols if c and c in df.columns]
     preview = df[cols].head(limit).copy()
     preview = preview.astype(object).where(preview.notna(), None)
@@ -762,7 +930,7 @@ async def download_vignette(session_id: str, experiment_id: str, format: str = "
     _require_kind(session_id, experiment_id, "vignette")
     df = _get_long_df_or_400(session_id, experiment_id)
     mapping_config = store.get_experiment_mapping(session_id, experiment_id)
-    cols = [mapping_config.outcome_column, *[a.column for a in mapping_config.attributes]]
+    cols = [mapping_config.outcome_column, *[a.column for a in mapping_config.attributes], mapping_config.weight_column]
     cols = [c for c in cols if c and c in df.columns]
     return _download_response(df[cols], format, "vineta_datos")
 
@@ -787,7 +955,7 @@ async def estimate_vignette(session_id: str, experiment_id: str, payload: Vignet
     except ValueError as e:
         raise HTTPException(400, str(e))
 
-    return _finish_result(result, restricted_config)
+    return _finish_result(result, restricted_config, store.get_labels(session_id))
 
 
 @app.post("/api/vignette/{session_id}/{experiment_id}/crosstab")
@@ -808,14 +976,18 @@ async def vignette_crosstab(session_id: str, experiment_id: str, payload: Crosst
         raise HTTPException(400, f"Columna no encontrada: {', '.join(unknown)}.")
 
     group_names = {a.name: f"__grupo_{i}" for i, a in enumerate(mapping_config.attributes)}
-    grouped = df.assign(**{group_names[a.name]: levelsmod.apply_levels(df[a.column], a) for a in mapping_config.attributes})
+    grouped = df.assign(**{group_names[a.name]: levelsmod.grouped(levelsmod.apply_levels(df[a.column], a)) for a in mapping_config.attributes})
+    weight = None
+    if mapping_config.weight_column:
+        weight = "__peso"
+        grouped[weight] = read_weights(df, mapping_config.weight_column)
 
     tables = []
     for outcome_col in payload.outcome_columns:
         outcome_label = labels.get(outcome_col, outcome_col)
         for attr in mapping_config.attributes:
             tables.append(
-                crosstabmod.build_crosstab(grouped, outcome_col, outcome_label, group_names[attr.name], attr.label or attr.name)
+                crosstabmod.build_crosstab(grouped, outcome_col, outcome_label, group_names[attr.name], attr.label or attr.name, weight)
             )
             tables[-1]["group_column"] = attr.column
     return {"tables": tables, "explanation": explainmod.explain_vignette_tables(tables)}
@@ -849,7 +1021,7 @@ async def vignette_battery(session_id: str, experiment_id: str, payload: Battery
         df, mapping_config, payload.outcome_columns, outcome_labels, attributes, payload.baselines
     )
     for r in result["results"]:
-        _finish_result(r, mapping_config)
+        _finish_result(r, mapping_config, labels)
     return result
 
 
@@ -874,20 +1046,20 @@ async def vignette_multi_response(session_id: str, experiment_id: str, payload: 
         if attr is None:
             raise HTTPException(400, f'Atributo no mapeado: "{payload.group_attribute}".')
         group_column, group_label = "__grupo", attr.label or attr.name
-        df = df.assign(__grupo=levelsmod.apply_levels(df[attr.column], attr))
+        df = df.assign(__grupo=levelsmod.grouped(levelsmod.apply_levels(df[attr.column], attr)))
 
+    weight = None
+    if mapping_config.weight_column:
+        weight = "__peso"
+        df = df.assign(__peso=read_weights(df, mapping_config.weight_column))
     items = [{"column": it.column, "label": it.label, "selected_value": it.selected_value} for it in payload.items]
-    result = crosstabmod.build_multi_response_summary(df, items, group_column, group_label)
+    result = crosstabmod.build_multi_response_summary(df, items, group_column, group_label, weight)
     if group_column:
         result["group_column"] = attr.column
     return result
 
 
 # ---------- Mapeo (conjuntos de tipo "elección con diseño externo") ----------
-
-
-def _design_values(design_df: pd.DataFrame, column: str) -> list[str]:
-    return sorted({levelsmod.canonical(v) for v in design_df[column].dropna().unique()}, key=levelsmod.natural_sort_key)
 
 
 def _get_design_df_or_400(session_id: str, experiment_id: str):
@@ -926,12 +1098,13 @@ async def design_column_values(session_id: str, experiment_id: str, column: str,
     design_df = _get_design_df_or_400(session_id, experiment_id)
     if column not in design_df.columns:
         raise HTTPException(404, f'La columna "{column}" no existe en el fichero de diseño.')
-    design_values = _design_values(design_df, column)[:limit]
+    design_values = designmod.distinct_values(design_df, column)[:limit]
 
     respondent_column = None
     value_map: dict[str, str] = {}
     default_design_value = None
-    suggested_respondent_column = designmod.suggest_respondent_column_for(column, store.get_filtered_df(session_id, experiment_id))
+    suggested_respondent_column = designmod.find_respondent_column(
+        design_df, column, store.get_filtered_df(session_id, experiment_id), by_value=True)
     if suggested_respondent_column:
         respondent_column = suggested_respondent_column
         value_map, default_design_value = designmod.suggest_value_map(
@@ -958,7 +1131,7 @@ async def design_value_map_suggestion(session_id: str, experiment_id: str, respo
         raise HTTPException(404, f'La columna "{respondent_column}" no existe en el fichero de respuestas.')
     if design_column not in design_df.columns:
         raise HTTPException(404, f'La columna "{design_column}" no existe en el fichero de diseño.')
-    design_values = _design_values(design_df, design_column)
+    design_values = designmod.distinct_values(design_df, design_column)
     value_map, default_design_value = designmod.suggest_value_map(respondent_df, respondent_column, design_values)
     return {"design_values": design_values, "value_map": value_map, "default_design_value": default_design_value}
 
@@ -976,15 +1149,15 @@ async def suggest_design_mapping(session_id: str, experiment_id: str, task_colum
     profiles = sorted(design_df[profile_column].astype(str).unique())
 
     remaining = designmod.suggest_remaining_columns(design_df, task_column, profile_column)
-    join_candidates = designmod.suggest_join_key_columns(design_df, respondent_df, remaining)
+    join_candidates = designmod.suggest_join_key_columns(design_df, respondent_df, remaining, task_column, profile_column)
 
-    choice_columns = designmod.suggest_choice_columns(respondent_df, tasks)
+    choice_columns = designmod.suggest_choice_columns(respondent_df, tasks, profiles)
     choice_value_map, unmatched_choice_values = mappingmod.infer_choice_value_map(respondent_df, choice_columns, profiles)
 
     join_key_suggestions = []
     for design_col in join_candidates:
-        resp_col = designmod.suggest_respondent_column_for(design_col, respondent_df)
-        design_values = _design_values(design_df, design_col)
+        resp_col = designmod.find_respondent_column(design_df, design_col, respondent_df, by_value=True)
+        design_values = designmod.distinct_values(design_df, design_col)
         value_map, default_value = ({}, None)
         if resp_col:
             value_map, default_value = designmod.suggest_value_map(respondent_df, resp_col, design_values)
@@ -1011,7 +1184,7 @@ async def suggest_design_mapping(session_id: str, experiment_id: str, task_colum
 async def apply_design_mapping(session_id: str, experiment_id: str, payload: ExternalDesignMappingConfig):
     _get_experiment_or_404(session_id, experiment_id)
     _require_kind(session_id, experiment_id, "conjoint_design")
-    return _apply_and_record(session_id, experiment_id, payload, "Confirmar el diseño de")
+    return _apply_and_record(session_id, experiment_id, payload, _confirm_label(session_id, experiment_id))
 
 
 class _NoCacheStaticFiles(StaticFiles):

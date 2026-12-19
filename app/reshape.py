@@ -12,6 +12,7 @@ import pandas as pd
 
 from .levels import apply_levels, category_levels, source_order
 from .schema import ConjointMappingConfig
+from .weights import read_weights
 
 
 def respondent_keys(df: pd.DataFrame, id_column: str | None) -> tuple[pd.Series, pd.Series]:
@@ -28,6 +29,7 @@ def respondent_keys(df: pd.DataFrame, id_column: str | None) -> tuple[pd.Series,
 
 def wide_to_long(df: pd.DataFrame, config: ConjointMappingConfig) -> pd.DataFrame:
     respondent, row_key = respondent_keys(df, config.respondent_id)
+    weights = read_weights(df, config.weight_column) if config.weight_column else None
 
     blocks: list[pd.DataFrame] = []
     for task in config.tasks:
@@ -51,6 +53,8 @@ def wide_to_long(df: pd.DataFrame, config: ConjointMappingConfig) -> pd.DataFram
                 block.loc[chosen_profile.isna(), "chosen"] = pd.NA
             else:
                 block["chosen"] = pd.NA
+            if weights is not None:
+                block["weight"] = weights
 
             blocks.append(block)
 

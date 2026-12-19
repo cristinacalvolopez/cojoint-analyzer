@@ -45,7 +45,10 @@ _ID_CANDIDATES = ("id", "id_encuesta", "caseid", "case_id", "respondent", "respo
 # incluirlos como si fueran un perfil más.
 _MISSING_VALUE_TOKENS = {
     "ns/nc", "ns", "nc", "no sabe", "no contesta", "no sabe/no contesta",
-    "no sabe / no contesta", "nan", "none", "",
+    "no sabe / no contesta", "nan", "none", "", "ns / nc", "ns-nc", "nsnc", "ns/nr", "no sabe, no contesta",
+    "no sabe no contesta", "no lo sé", "no lo se", "no responde", "sin respuesta", "prefiero no contestar",
+    "prefiero no responder", "prefiere no contestar", "don't know", "no sabría decir", "no sabe / no responde", "ninguna respuesta", "dk", "dk/na", "refused", "no answer",
+    "prefer not to say",
 }
 
 
@@ -90,7 +93,12 @@ def candidate_profiles(columns: list[str]) -> list[str]:
 
 
 def looks_like_missing_value(value: str) -> bool:
-    return value.strip().casefold() in _MISSING_VALUE_TOKENS
+    """También reconoce combinaciones: «No lo sé / Prefiero no contestar»."""
+    text = value.strip().casefold()
+    if text in _MISSING_VALUE_TOKENS:
+        return True
+    parts = [p.strip(" .()") for p in re.split(r"[/,;]|\s-\s|\s(?:o|or|y)\s", text)]
+    return all(p in _MISSING_VALUE_TOKENS for p in parts) and any(parts)
 
 
 def infer_choice_value_map(

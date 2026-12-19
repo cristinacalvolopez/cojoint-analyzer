@@ -3,7 +3,7 @@
 // para pintar y el borrador del diseño hasta que se confirma.
 import { art } from "./art.js";
 import { loadColors, pickColor, resetColors, savePng, savePngCharts, saveSvg, tableMarkup } from "./charts.js";
-import { designActs, designChanges, designPage, enterDesign, uploadDesign } from "./design.js";
+import { changed, designActs, designChanges, designPage, enterDesign, uploadDesign } from "./design.js";
 import { openHelp } from "./help.js";
 import { checkActs, checkChanges, checkPage, effectCells, enterCheck, enterResults, resultActs, resultChanges, resultsPage } from "./results.js";
 import { $, $$, api, closeDialog, download, esc, fmt, int, openDialog, plural, shown, toast } from "./util.js";
@@ -91,7 +91,7 @@ function dataPage() {
   const q = (S.search || "").toLowerCase();
   const detail = (c) => (c.range ? `De ${shown(c.range[0])} a ${shown(c.range[1])}, media ${fmt(c.mean, 2)}` : c.top.map((t) => `${shown(t.value)} (${int(t.n)})`).join(", ") + (c.n_levels > 3 ? "…" : ""));
   return `<div class="page-head"><div><h1>Datos</h1><p class="muted">${esc(S.filename)} · ${plural(S.nRows, "fila", "filas")} · ${plural(S.columns.length, "variable", "variables")}</p></div>
-      <div class="row"><button type="button" class="btn" data-act="recode">Crear variable</button>${S.order.length ? "" : `<button type="button" class="btn btn--main" data-act="new">Configurar el experimento</button>`}</div></div>
+      <div class="row"><label class="btn">Añadir de otro archivo<input class="sr" type="file" data-chg="other-file" accept=".xlsx,.xls,.csv,.dta,.sav"></label><button type="button" class="btn" data-act="recode">Crear variable</button>${S.order.length ? "" : `<button type="button" class="btn btn--main" data-act="new">Configurar el experimento</button>`}</div></div>
     <label class="field" style="max-width:340px;margin-bottom:12px"><span>Buscar variable</span><input type="search" data-input="search" value="${esc(S.search || "")}"></label>
     <div class="card scroll scroll--tall" style="padding:0 12px"><table><thead><tr><th>Variable</th><th class="left">Tipo</th><th class="left">Contenido</th><th>Sin dato</th></tr></thead><tbody>${S.overview.map((c) => {
       const text = `${c.name} ${c.label}`.toLowerCase();
@@ -208,10 +208,11 @@ function exportRows(x) {
   return x.effects.results.flatMap((r) => r.plot_rows.map((row) => {
     const c = r.coefficients.find((k) => k.attribute === row.attribute && k.level === row.level);
     return {
-      ...(r.scale === "outcome" ? { Resultado: r.outcome_label } : {}), Atributo: row.attribute_label, Nivel: row.level,
-      Referencia: c ? c.baseline : "(es la referencia)", [r.scale === "logodds" ? "Log-odds" : "AMCE"]: row.estimate,
+      ...(r.scale === "outcome" || r.scale === "share" ? { Resultado: r.outcome_label } : {}), ...(r.scale === "share" ? { "Respuesta que cuenta": r.outcome_coding.positive } : {}), Atributo: row.attribute_label, Nivel: row.level,
+      Referencia: !c ? "(es la referencia)" : c.continuous ? "(atributo numérico)" : c.baseline, [r.scale === "logodds" ? "Log-odds" : "AMCE"]: row.estimate,
       ...(r.scale === "logodds" ? { OR: row.odds_ratio ?? 1 } : {}),
       "Error estándar": c?.std_err ?? null, "IC 95% inferior": row.ci_low, "IC 95% superior": row.ci_high, p: row.p_value,
+      ...(r.weight ? { "Ponderado con": r.weight.label } : {}),
     };
   }));
 }
@@ -256,6 +257,38 @@ function recodeDialog() {
       for (const x of Object.values(S.exps)) x.extra = null;
       await setStep("data");
       toast("Variable creada.");
+    },
+  });
+}
+
+// Trae variables de otro archivo, emparejando a cada persona por su identificador.
+async function otherFileDialog(x, file, forWeight) {
+  const send = () => { const form = new FormData(); form.append("file", file); return form; };
+  const other = await api("POST", `/api/columns/${S.sid}/other-file`, send());
+  const there = other.columns.map((c) => [c.name, c.label !== c.name ? `${c.label} (${c.name})` : c.name]);
+  openDialog({
+    title: "Añadir de otro archivo", foot: "Añadir",
+    body: `<p class="muted">«${esc(file.name)}» tiene ${plural(other.n_rows, "fila", "filas")}. Indica qué columna identifica a la misma persona en los dos archivos.</p>
+      <div class="row"><label class="field"><span>En tus datos</span><select id="ofHere">${columnOptions(other.key_here, "Sin elegir")}</select></label>
+      <label class="field"><span>En el otro archivo</span><select id="ofThere">${optionList([["", "Sin elegir"], ...there], other.key_there || "")}</select></label></div>
+      <div class="field"><span>${forWeight ? "Columna del peso" : "Variables que quieres traer"}</span><div class="checks">${there.filter(([v]) => v !== other.key_there).map(([v, t]) => `<label class="check"><input type="${forWeight ? "radio" : "checkbox"}" name="ofCol" value="${esc(v)}">${esc(t)}</label>`).join("")}</div></div>`,
+    onSubmit: async (d) => {
+      const picked = $$("[name=ofCol]:checked", d).map((c) => c.value);
+      if (!$("#ofHere", d).value || !$("#ofThere", d).value) throw new Error("Elige la columna que identifica a cada persona en los dos archivos.");
+      if (!picked.length) throw new Error("Marca al menos una variable.");
+      const form = send();
+      form.append("key_here", $("#ofHere", d).value);
+      form.append("key_there", $("#ofThere", d).value);
+      form.append("columns", JSON.stringify(picked));
+      const r = await api("POST", `/api/columns/${S.sid}/add`, form);
+      await refresh();
+      for (const e of Object.values(S.exps)) if (e.info.kind !== "conjoint_design") e.extra = null;
+      if (forWeight) {
+        if (!x.extra) await enterDesign(x);
+        x.draft.weight_column = r.added[0];
+        await changed(x);
+      } else await setStep("data");
+      toast(`Añadido. Coinciden ${int(r.n_matched)} de ${int(r.n_rows)} filas.`, undoLast());
     },
   });
 }
@@ -334,6 +367,7 @@ const changes = {
   ...designChanges, ...checkChanges, ...resultChanges,
   "data-file": (_x, el) => (el.files[0] ? openFile("/api/upload", el.files[0]) : undefined),
   "project-file": (_x, el) => (el.files[0] ? openFile("/api/project/open", el.files[0]) : undefined),
+  "other-file": (x, el) => (el.files[0] ? otherFileDialog(x, el.files[0], el.dataset.for === "weight") : undefined),
   "config-file": (_x, el) => (el.files[0] ? loadConfig(el.files[0]) : undefined),
 };
 

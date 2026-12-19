@@ -36,6 +36,12 @@ export async function api(method, url, body) {
   return data;
 }
 
+// ---------- Aviso dentro de la página ----------
+const ICONS = { warning: "!", info: "i", ok: "✓", error: "!" };
+export const noticeHtml = (it, side = "") => `<div class="notice notice--${it.severity}"><span class="notice__icon" aria-hidden="true">${ICONS[it.severity]}</span>
+    <div><strong>${esc(it.title)}</strong>${it.detail ? `<p>${esc(it.detail)}</p>` : ""}${it.how ? `<p>${esc(it.how)}</p>` : ""}</div>
+    ${side ? `<div class="notice__side">${side}</div>` : ""}</div>`;
+
 // ---------- Ventana ----------
 const dialog = $("#dialog");
 export function openDialog({ title, body, foot = "", wide = false, onSubmit }) {

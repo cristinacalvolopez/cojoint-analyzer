@@ -1,6 +1,6 @@
 // Pasos «Comprobar» y «Resultados».
 import { barsChart, effectsChart, SCALES } from "./charts.js";
-import { $, $$, api, esc, fmt, fmtP, int, openDialog, plural, rich, shown, toast } from "./util.js";
+import { $, $$, api, esc, fmt, fmtP, int, noticeHtml, openDialog, plural, rich, shown, toast } from "./util.js";
 import { S, active, base, columnOptions, hydrate, optionList, refresh, render, setStep, undoLast } from "./app.js";
 
 const isChoice = (x) => x.info.kind !== "vignette";
@@ -15,15 +15,26 @@ export async function enterCheck(x) {
   Object.assign(x, { review, levels: levels.attributes, preview });
 }
 
-const ICONS = { warning: "!", info: "i", ok: "✓", error: "!" };
-function noticeHtml(it, i) {
-  const button = it.action ? `<button type="button" class="btn btn--sm" data-act="fix" data-i="${i}">${esc(it.action.label)}</button>` : "";
-  return `<div class="notice notice--${it.severity}"><span class="notice__icon" aria-hidden="true">${ICONS[it.severity]}</span>
-    <div><strong>${esc(it.title)}</strong>${it.detail ? `<p>${esc(it.detail)}</p>` : ""}${it.how ? `<p>${esc(it.how)}</p>` : ""}</div>
-    <div class="notice__side">${it.n ? `<span>${int(it.n)} ${esc(it.unit)}</span>` : ""}${button}</div></div>`;
+const reviewNotice = (it, i) => noticeHtml(it, (it.n ? `<span>${int(it.n)} ${esc(it.unit)}</span>` : "")
+  + (it.action ? `<button type="button" class="btn btn--sm" data-act="fix" data-i="${i}">${esc(it.action.label)}</button>` : ""));
+
+const stepText = (unit) => (unit === 1 ? "por cada unidad más" : `por cada ${String(unit).replace(".", ",")} más`);
+// Un atributo numérico no tiene orden que elegir: importa qué número se lee en cada nivel.
+function numbersTable(a) {
+  return `<table class="levels"><thead><tr><th>En los datos</th><th class="left">Nombre visible</th><th>Se lee como</th><th>Casos</th></tr></thead><tbody>${a.levels.map((l, i) => `<tr>
+    <td>${esc(l.value)}</td><td class="left"><input type="text" value="${esc(l.label)}" data-chg="level-label" data-name="${esc(a.name)}" data-i="${i}" aria-label="Nombre visible de ${esc(l.value)}"></td>
+    <td>${l.edited ? "al guardar" : l.number === null ? "<strong>no es un número</strong>" : esc(String(l.number).replace(".", ","))}</td><td>${int(l.n)}</td></tr>`).join("")}</tbody></table>`;
+}
+function numberOptions(a) {
+  const readable = a.levels.filter((l) => l.number !== null).length;
+  if (!a.continuous && (readable < 3 || readable < a.levels.length / 2)) return "";
+  return `<label class="check" style="padding-left:0"><input type="checkbox" data-chg="level-continuous" data-name="${esc(a.name)}"${a.continuous ? " checked" : ""}>Tratar como número (una edad, un precio…)</label>
+    ${a.continuous ? `<label class="field" style="max-width:340px;margin:8px 0 12px"><span>Dar el efecto por cada…</span><input type="number" min="0" step="any" value="${a.unit}" data-chg="level-unit" data-name="${esc(a.name)}"></label>
+    <p class="muted" style="margin-bottom:12px">Se calcula un solo efecto, ${stepText(a.unit)}, en lugar de uno por nivel.</p>` : ""}`;
 }
 
 function levelsTable(a) {
+  if (a.continuous) return numbersTable(a);
   const max = Math.max(...a.levels.map((l) => l.n), 1);
   return `<table class="levels"><thead><tr><th>En los datos</th><th class="left">Nombre visible</th><th class="left">Casos</th><th>Orden</th></tr></thead><tbody>${a.levels.map((l, i) => `<tr>
     <td>${esc(l.value)}</td><td class="left"><input type="text" value="${esc(l.label)}" data-chg="level-label" data-name="${esc(a.name)}" data-i="${i}" aria-label="Nombre visible de ${esc(l.value)}"></td>
@@ -43,19 +54,22 @@ export function checkPage(x) {
   const nWarn = open.filter(([it]) => it.severity === "warning").length;
   const codes = x.review.missing_codes;
   const cols = Object.keys(x.preview.rows[0] || {});
-  const names = { respondent_id: "Persona", task: "Tarea", profile: "Perfil", choice_set: "Elección n.º", chosen: "Elegido" };
+  const names = { respondent_id: "Persona", task: "Tarea", profile: "Perfil", choice_set: "Elección n.º", chosen: "Elegido", weight: "Peso" };
   return `<div class="page-head"><div><h1>Comprobar</h1><p class="muted">${esc(x.info.name)} · ${nWarn ? `${plural(nWarn, "cosa", "cosas")} que conviene revisar` : "Sin problemas importantes"}</p></div>
       <button type="button" class="btn btn--main" data-act="goto-step" data-step="results">Ver resultados</button></div>
     <div class="stats">${stats.map(([n, t]) => `<div><strong>${int(n)}</strong>${t}</div>`).join("")}</div>
-    ${open.map(([it, i]) => noticeHtml(it, i)).join("")}
+    ${open.map(([it, i]) => reviewNotice(it, i)).join("")}
     ${oks.length ? `<div class="oks">${oks.map((it) => `<span>✓ ${esc(it.title)}</span>`).join("")}</div>` : ""}
     ${codes.length ? `<p class="muted" style="margin-top:10px">Cuentan como sin respuesta: ${esc([...new Set(codes.flatMap((c) => c.values))].join(", "))}. <button type="button" class="link" data-act="restore-codes">Volver a contarlos</button></p>` : ""}
     <h2 class="group-title" id="levels">Nombres y orden de los niveles</h2>
     <p class="muted" style="margin-bottom:12px">Así aparecerán en tablas y gráficos. Para agrupar dos niveles, dales el mismo nombre.</p>
-    ${x.levels.map((a) => `<details class="fold" data-fold="lv-${esc(a.name)}"${x.folds?.[`lv-${a.name}`] ? " open" : ""}><summary>${esc(a.label)}<span>${a.levels.slice(0, 5).map((l) => esc(l.label)).join(", ")}${a.levels.length > 5 ? "…" : ""}</span></summary><div class="fold__body">
+    <div class="actions" style="margin:0 0 14px"><label class="btn">Cargar un libro de códigos<input class="sr" type="file" data-chg="codebook-file" accept=".xlsx,.xls,.csv"></label>
+      <span class="muted">Un Excel o CSV que dice qué significa cada código.</span></div>
+    ${x.levels.map((a) => `<details class="fold" data-fold="lv-${esc(a.name)}"${x.folds?.[`lv-${a.name}`] ? " open" : ""}><summary>${esc(a.label)}<span>${a.continuous ? `número, ${stepText(a.unit)} · ` : ""}${a.levels.slice(0, 5).map((l) => esc(l.label)).join(", ")}${a.levels.length > 5 ? "…" : ""}</span></summary><div class="fold__body">
       <label class="field" style="max-width:340px;margin-bottom:12px"><span>Nombre del atributo</span><input type="text" value="${esc(a.label)}" data-chg="level-attr" data-name="${esc(a.name)}"></label>
-      <div class="scroll">${levelsTable(a)}</div>
-      <div class="actions"><button type="button" class="btn btn--main" data-act="save-levels" data-name="${esc(a.name)}">Guardar cambios</button></div></div></details>`).join("")}
+      ${numberOptions(a)}
+      <div class="scroll scroll--tall">${levelsTable(a)}</div>
+      <div class="actions"><button type="button" class="btn btn--main" data-act="save-levels" data-name="${esc(a.name)}">Guardar cambios</button><button type="button" class="btn" data-act="paste-labels" data-name="${esc(a.name)}">Pegar etiquetas</button></div></div></details>`).join("")}
     <h2 class="group-title">Los datos preparados</h2>
     <details class="fold" data-fold="rows"${x.folds?.rows ? " open" : ""}><summary>Ver las primeras filas<span>${int(x.preview.rows.length)} de ${int(x.preview.n_total)}</span></summary><div class="fold__body">
       ${isChoice(x) ? `<p class="muted">Cada fila es un perfil visto por una persona en una tarea.</p>` : ""}
@@ -71,6 +85,35 @@ async function afterDataChange(x, message) {
   await enterCheck(fresh);
   render();
   toast(message, undoLast());
+}
+
+async function openCodebook(x, file) {
+  const form = new FormData();
+  form.append("file", file);
+  const { blocks, attributes } = await api("POST", `${base(x)}/codebook/read`, form);
+  const sample = (b) => Object.entries(b.labels).slice(0, 3).map(([k, v]) => `${k} = ${v}`).join(", ") + (Object.keys(b.labels).length > 3 ? "…" : "");
+  openDialog({
+    title: "Libro de códigos", wide: true, foot: "Poner etiquetas",
+    body: `<p class="muted">Esto es lo que hay en «${esc(file.name)}». Indica a qué atributo corresponde cada lista. Se puede deshacer.</p>
+      <div class="scroll"><table><thead><tr><th>En el archivo</th><th class="left">Atributo</th></tr></thead><tbody>${blocks.map((b, i) => `<tr><td><strong>${esc(b.title)}</strong><br><span class="muted">${esc(sample(b))}</span></td>
+        <td class="left"><select data-block="${i}" aria-label="Atributo de ${esc(b.title)}">${optionList([["", "No usar"], ...attributes.map((a) => [a.name, a.label])], b.attribute || "")}</select></td></tr>`).join("")}</tbody></table></div>`,
+    onSubmit: async (d) => {
+      const labels = {}, names = {};
+      for (const s of $$("[data-block]", d)) {
+        if (!s.value) continue;
+        if (labels[s.value]) throw new Error("Has elegido dos listas para el mismo atributo.");
+        const known = new Set(attributes.find((a) => a.name === s.value).values);
+        labels[s.value] = Object.fromEntries(Object.entries(blocks[Number(s.dataset.block)].labels).filter(([k]) => known.has(k)));
+        // El nombre del libro solo sustituye a uno que nadie haya escrito.
+        const own = attributes.find((a) => a.name === s.value);
+        if (own.label === own.name && !/^\d*$/.test(blocks[Number(s.dataset.block)].title)) names[s.value] = blocks[Number(s.dataset.block)].title;
+        if (!Object.keys(labels[s.value]).length) throw new Error(`Ningún código de «${blocks[Number(s.dataset.block)].title}» aparece en ese atributo.`);
+      }
+      if (!Object.keys(labels).length) throw new Error("Elige al menos un atributo.");
+      await api("POST", `${base(x)}/codebook/apply`, { labels, names });
+      await afterDataChange(x, "Etiquetas puestas.");
+    },
+  });
 }
 
 const levelsOf = (x, name) => x.levels.find((a) => a.name === name);
@@ -103,29 +146,65 @@ export const checkActs = {
     render();
     $(`[data-act="move-level"][data-name="${CSS.escape(el.dataset.name)}"][data-i="${j}"][data-d="${el.dataset.d}"]`)?.focus();
   },
+  "paste-labels": (x, el) => {
+    const a = levelsOf(x, el.dataset.name);
+    openDialog({
+      title: `Etiquetas de «${a.label}»`, foot: "Poner etiquetas",
+      body: `<p class="muted">Una por línea, con el código delante: <code>1 = Azul</code>. También vale copiar dos columnas de Excel. Si pegas solo los nombres, se asignan en el orden de la tabla.</p>
+        <label class="field"><span>Etiquetas</span><textarea id="pasted" rows="10"></textarea></label>`,
+      onSubmit: (d) => {
+        const lines = $("#pasted", d).value.split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
+        if (!lines.length) throw new Error("Pega al menos una etiqueta.");
+        const codes = new Map(a.levels.map((l, i) => [l.value, i]));
+        // El código puede contener el separador, así que se busca el código más largo que encaje.
+        const pairs = lines.map((t) => {
+          const code = [...codes.keys()].filter((c) => t.startsWith(c) && /^\s*[\t=:;,|]|^\s+[-–]\s|^[.)]\s/.test(t.slice(c.length))).sort((p, q) => q.length - p.length)[0];
+          return code === undefined ? null : [codes.get(code), t.slice(code.length).replace(/^\s*[\t=:;,|.)–-]\s*/, "").trim()];
+        });
+        const found = pairs.filter((p) => p && p[1]);
+        if (!found.length && lines.length !== a.levels.length) throw new Error(`Ninguna línea empieza por un código de este atributo, y hay ${lines.length} líneas para ${a.levels.length} niveles.`);
+        (found.length ? found : lines.map((t, i) => [i, t])).forEach(([i, text]) => Object.assign(a.levels[i], { label: text, edited: true }));
+        render();
+        toast(found.length && found.length < lines.length ? `Puestas ${found.length} de ${lines.length}; el resto no coincide con ningún código. Falta guardar.` : "Etiquetas puestas. Revísalas y guarda los cambios.");
+      },
+    });
+  },
   "save-levels": async (x, el) => {
     const a = levelsOf(x, el.dataset.name);
     await api("POST", `${base(x)}/levels`, {
-      name: a.name, label: a.label, level_order: a.levels.map((l) => l.value),
+      name: a.name, label: a.label, continuous: a.continuous, unit: a.unit, level_order: a.levels.map((l) => l.value),
       level_labels: Object.fromEntries(a.levels.filter((l) => l.label.trim() && l.label !== l.value).map((l) => [l.value, l.label.trim()])),
     });
     return afterDataChange(x, `Niveles de «${a.label}» guardados.`);
   },
 };
 export const checkChanges = {
-  "level-label": (x, el) => { levelsOf(x, el.dataset.name).levels[Number(el.dataset.i)].label = el.value; },
+  "level-label": (x, el) => { Object.assign(levelsOf(x, el.dataset.name).levels[Number(el.dataset.i)], { label: el.value, edited: true }); },
+  "level-continuous": (x, el) => { levelsOf(x, el.dataset.name).continuous = el.checked; render(); },
+  "level-unit": (x, el) => {
+    const unit = Number(el.value);
+    if (!(unit > 0)) { el.value = levelsOf(x, el.dataset.name).unit; return toast("Tiene que ser un número mayor que cero."); }
+    levelsOf(x, el.dataset.name).unit = unit;
+    return render();
+  },
+  "codebook-file": (x, el) => (el.files[0] ? openCodebook(x, el.files[0]) : undefined),
   "level-attr": (x, el) => { levelsOf(x, el.dataset.name).label = el.value; },
 };
 
 // ==================== Resultados ====================
 const multiple = (x) => !isChoice(x) && (x.many ?? !x.draft.outcome_column);
 
-export async function enterResults(x) {
+// Valores iniciales de la vista: hacen falta ya en el primer pintado.
+function viewDefaults(x) {
   x.tab ??= "effects";
   x.off ??= [];
   x.baselines ??= {};
   x.method ??= "ols";
   x.outcomes ??= x.draft.outcome_column ? [x.draft.outcome_column] : [];
+}
+
+export async function enterResults(x) {
+  viewDefaults(x);
   if (x.tab === "tables") await loadTables(x); else await loadEffects(x);
 }
 
@@ -169,7 +248,7 @@ function optionsFold(x) {
     <div class="scroll"><table><thead><tr><th>Incluir</th><th class="left">Comparar con (referencia)</th></tr></thead><tbody>${x.draft.attributes.map((a) => {
       const all = levels[a.name]?.levels || [];
       return `<tr><td><label class="check"><input type="checkbox" data-chg="toggle-attr" value="${esc(a.name)}"${x.off.includes(a.name) ? "" : " checked"}>${esc(a.label)}</label></td>
-        <td class="left"><select data-chg="baseline" data-name="${esc(a.name)}" aria-label="Referencia de ${esc(a.label)}">${optionList(all.map((l) => [l, l]), x.baselines[a.name] ?? all[0] ?? "")}</select></td></tr>`;
+        <td class="left">${a.continuous ? `<span class="muted">Número: ${stepText(a.unit)}</span>` : `<select data-chg="baseline" data-name="${esc(a.name)}" aria-label="Referencia de ${esc(a.label)}">${optionList(all.map((l) => [l, l]), x.baselines[a.name] ?? all[0] ?? "")}</select>`}</td></tr>`;
     }).join("")}</tbody></table></div></div></details>`;
 }
 
@@ -179,7 +258,7 @@ const LEGEND = `<div class="legend">
   <button type="button" data-act="color" data-v="baseline" title="Cambiar el color"><i style="border-color:var(--chart-baseline);background:var(--chart-baseline)"></i>Referencia</button>
   <button type="button" class="link" data-act="reset-colors">Colores originales</button></div>`;
 
-const titleOf = (r) => (r.scale === "logodds" ? "Logit condicional" : r.scale === "outcome" ? `AMCE sobre «${r.outcome_label}»` : "AMCE: qué hace que se elija un perfil");
+const titleOf = (r) => (r.scale === "logodds" ? "Logit condicional" : r.scale === "share" ? `AMCE sobre «${r.outcome_label}»: % que responde «${r.outcome_coding.positive}»` : r.scale === "outcome" ? `AMCE sobre «${r.outcome_label}»` : "AMCE: qué hace que se elija un perfil");
 
 export function effectCells(r) {
   const s = SCALES[r.scale];
@@ -197,10 +276,14 @@ export function effectCells(r) {
 
 function effectCard(r) {
   const t = effectCells(r);
-  const fit = r.scale === "outcome"
+  const note = (r.weight ? `<p class="muted">Ponderado con «${esc(r.weight.label)}».</p>` : "")
+    + (r.outcome_coding?.kind === "ordinal" ? `<p class="muted">Puntuado por orden: ${r.outcome_coding.levels.map((v, i) => `${i + 1} = ${esc(v)}`).join(", ")}. <button type="button" class="link" data-act="ordinal" data-v="${esc(r.outcome_column || "")}" data-on="0">No puntuar</button></p>` : "");
+  const fit = r.scale === "share"
+    ? `${plural(r.n, "valoración", "valoraciones")} de ${plural(r.n_respondents, "persona", "personas")} · responde eso el ${fmt(100 * r.outcome_mean, 1)}% · R² ${fmt(r.r_squared, 3)}`
+    : r.scale === "outcome"
     ? `${plural(r.n, "valoración", "valoraciones")} de ${plural(r.n_respondents, "persona", "personas")} · media ${fmt(r.outcome_mean, 2)} · R² ${fmt(r.r_squared, 3)}`
     : `${plural(r.n_choice_sets, "elección", "elecciones")} de ${plural(r.n_respondents, "persona", "personas")}${r.r_squared !== undefined ? ` · R² ${fmt(r.r_squared, 3)}` : ` · log-verosimilitud ${fmt(r.log_likelihood, 1)}`}`;
-  return `<section class="card"><div class="card__head"><div><h2>${esc(titleOf(r))}</h2><p class="muted">${fit}</p></div></div>
+  return `<section class="card"><div class="card__head"><div><h2>${esc(titleOf(r))}</h2><p class="muted">${fit}</p>${note}</div></div>
     <p class="headline">${rich(r.explanation[0].items[0])}</p>
     <div class="scroll">${effectsChart(r.plot_rows, r.scale, titleOf(r))}</div>${LEGEND}
     <details class="fold" style="margin:18px 0 0" open><summary>Tabla</summary><div class="fold__body"><div class="scroll"><table><thead><tr>${t.headers.map((h, i) => `<th${i === 1 ? ' class="left"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${t.rows.map((row, k) => `<tr class="${t.sig[k] ? "is-sig" : ""}">${row.map((c, i) => `<td${i === 1 ? ' class="left"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div></details></section>`;
@@ -212,7 +295,10 @@ function effectsTab(x) {
   const top = mode + (multiple(x) ? pickerFold(x) : "") + optionsFold(x);
   if (x.effectsError) return `${top}<div class="notice notice--error"><span class="notice__icon">!</span><div><strong>No se ha podido calcular</strong><p>${esc(x.effectsError)}</p></div><div class="notice__side"><button type="button" class="btn btn--sm" data-act="open-options">Abrir opciones</button></div></div>`;
   if (!x.effects) return `${top}<p class="empty">Marca una o varias preguntas para ver cómo cambian.</p>`;
-  const skipped = x.effects.skipped.map((s) => `<div class="notice notice--info"><span class="notice__icon">i</span><div><strong>«${esc(s.outcome_label)}» no se ha calculado</strong><p>${esc(s.reason)}</p></div></div>`).join("");
+  const skipped = x.effects.skipped.map((s) => noticeHtml({
+    severity: "info", title: `«${s.outcome_label}» no se ha calculado`, detail: s.reason,
+    how: s.levels?.length ? `Orden que se usaría: ${s.levels.map((v, i) => `${i + 1} = ${v}`).join(", ")}.` : "",
+  }, s.levels?.length ? `<button type="button" class="btn btn--sm" data-act="ordinal" data-v="${esc(s.outcome_column)}" data-on="1">Sí, tienen ese orden</button>` : "")).join("");
   return top + skipped + x.effects.results.map(effectCard).join("");
 }
 
@@ -226,7 +312,7 @@ function choiceTableCard(t, nProfiles) {
   const chance = 100 / nProfiles;
   const items = t.group_levels.map((g) => ({ label: g, value: picked[g] || 0, text: `${fmt(picked[g] || 0, 1)}%`, tip: `${g}\nElegido ${int(t.counts.Elegido?.[g] || 0)} de ${int(t.column_totals[g])} veces` }));
   const max = Math.min(100, Math.max(chance * 1.25, ...items.map((i) => i.value)) * 1.05);
-  return `<section class="card"><h2>${esc(t.group_label)}</h2><p class="muted" style="margin-bottom:10px">Porcentaje de veces que se eligió un perfil con cada nivel</p>
+  return `<section class="card"><h2>${esc(t.group_label)}</h2><p class="muted" style="margin-bottom:10px">Porcentaje de veces que se eligió un perfil con cada nivel${t.weighted ? ", ponderado" : ""}</p>
     <div class="scroll">${barsChart(items, { title: `${t.group_label}: porcentaje elegido`, max, mark: { value: chance, label: `${fmt(chance, chance % 1 ? 1 : 0)}% (azar)` } })}</div>
     ${tableFold(["Nivel", "Elegido", "Veces mostrado", "% elegido"], t.group_levels.map((g) => [g, int(t.counts.Elegido?.[g] || 0), int(t.column_totals[g]), `${fmt(picked[g] || 0, 1)}%`]))}</section>`;
 }
@@ -238,7 +324,7 @@ function vignetteTableCard(t) {
   let chart = "";
   if (s && t.row_levels.length > 2) {
     const items = t.group_levels.map((g) => ({ label: g, value: s[g].mean, text: fmt(s[g].mean, 2), tip: `${g}\nMedia ${fmt(s[g].mean, 2)} · mediana ${fmt(s[g].median, 1)}\nDesviación típica ${fmt(s[g].sd, 2)} · n = ${int(s[g].n)}` }));
-    if (items.every((i) => i.value >= 0)) chart = `<p class="muted" style="margin-bottom:8px">Media de cada grupo</p><div class="scroll">${barsChart(items, { title: `${title} (media)`, max: Math.max(...items.map((i) => i.value)) * 1.05 || 1 })}</div>`;
+    if (items.every((i) => i.value >= 0)) chart = `<p class="muted" style="margin-bottom:8px">Media de cada grupo${t.weighted ? ", ponderada" : ""}</p><div class="scroll">${barsChart(items, { title: `${title} (media)`, max: Math.max(...items.map((i) => i.value)) * 1.05 || 1 })}</div>`;
     const means = tableFold(["Grupo", "Media", "Mediana", "Desviación típica", "n"], [...t.group_levels, "__total__"].map((g) => [g === "__total__" ? "Total" : g, fmt(s[g].mean, 2), fmt(s[g].median, 1), fmt(s[g].sd, 2), int(s[g].n)]));
     if (t.row_levels.length > 25) return `<section class="card"><h2>${esc(title)}</h2>${chart}${means}</section>`;
     chart += means;
@@ -266,6 +352,7 @@ function tablesTab(x) {
 }
 
 export function resultsPage(x) {
+  viewDefaults(x);
   const tab = x.tab || "effects";
   const loading = tab === "tables" ? isChoice(x) && !x.tables : !x.effects && !x.effectsError && !(multiple(x) && !(x.outcomes || []).length);
   const about = tab === "tables" ? x.tables : x.effects?.results.length;
@@ -283,6 +370,16 @@ async function recalc(x) {
 }
 
 export const resultActs = {
+  ordinal: async (x, el) => {
+    const on = el.dataset.on === "1";
+    const folds = x.folds;
+    await api("POST", `/api/vignette/${S.sid}/${x.info.id}/ordinal`, { column: el.dataset.v || x.draft.outcome_column, ordinal: on });
+    await hydrate(x.info.id);
+    await refresh();
+    active().folds = folds;
+    await setStep("results");
+    toast(on ? "Las respuestas se puntúan por su orden." : "Ya no se puntúan por su orden.", undoLast());
+  },
   tab: async (x, el) => { x.tab = el.dataset.v; render(); await enterResults(x); render(); },
   method: (x, el) => { x.method = el.dataset.v; return recalc(x); },
   many: (x, el) => { x.many = el.dataset.v === "1"; if (x.many) x.folds = { ...x.folds, outcomes: true }; return recalc(x); },

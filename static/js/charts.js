@@ -5,6 +5,7 @@ import { $$, download, esc, fmt, fmtP } from "./util.js";
 export const SCALES = {
   probability: { k: 100, d: 1, axis: "Efecto sobre la probabilidad de ser elegido (puntos)", col: "Efecto (puntos)", unit: "puntos" },
   logodds: { k: 1, d: 2, axis: "Coeficiente del logit condicional (log-odds)", col: "Log-odds", unit: "log-odds" },
+  share: { k: 100, d: 1, axis: "Efecto sobre el porcentaje que responde eso (puntos)", col: "Efecto (puntos)", unit: "puntos" },
   outcome: { k: 1, d: 2, axis: "Efecto sobre el resultado (puntos de su escala)", col: "Efecto", unit: "puntos" },
 };
 

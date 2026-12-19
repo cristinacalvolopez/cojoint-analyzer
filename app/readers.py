@@ -145,8 +145,18 @@ def _sniff_csv_separator(sample: str) -> str:
         return ","
 
 
+def read_csv_table(raw: bytes) -> pd.DataFrame:
+    """CSV sin cabecera, tal cual (para el libro de códigos)."""
+    return _parse_csv(raw, header=None, dtype=object, skip_blank_lines=True)
+
+
 def _read_csv(buf: io.BytesIO) -> tuple[pd.DataFrame, dict[str, str]]:
-    raw = buf.read()
+    df = _parse_csv(buf.read())
+    labels = {col: str(col) for col in df.columns}
+    return df, labels
+
+
+def _parse_csv(raw: bytes, **options) -> pd.DataFrame:
     text = None
     for encoding in ("utf-8-sig", "utf-8", "latin-1"):
         try:
@@ -158,9 +168,7 @@ def _read_csv(buf: io.BytesIO) -> tuple[pd.DataFrame, dict[str, str]]:
         raise ValueError("No se pudo determinar la codificación del archivo CSV.")
 
     sep = _sniff_csv_separator(text[:4096])
-    df = pd.read_csv(io.StringIO(text), sep=sep)
-    labels = {col: str(col) for col in df.columns}
-    return df, labels
+    return pd.read_csv(io.StringIO(text), sep=sep, **options)
 
 
 def read_dataset(filename: str, content: bytes) -> tuple[pd.DataFrame, dict[str, str]]:
