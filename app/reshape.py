@@ -10,15 +10,24 @@ tarea.
 import numpy as np
 import pandas as pd
 
+from .levels import apply_levels, category_levels, source_order
 from .schema import ConjointMappingConfig
 
 
+def respondent_keys(df: pd.DataFrame, id_column: str | None) -> tuple[pd.Series, pd.Series]:
+    """Devuelve (persona, fila). `persona` agrupa los errores estándar;
+    `fila` es única y sirve para que dos filas con el mismo identificador no
+    se mezclen en un mismo conjunto de elección."""
+    row = pd.Series(df.index.astype(str), index=df.index)
+    if id_column is None:
+        return row, row
+    ids = df[id_column]
+    person = ids.astype(object).where(ids.notna(), "sin_id_" + row).astype(str)
+    return person, person.where(~person.duplicated(keep=False), person + "#" + row)
+
+
 def wide_to_long(df: pd.DataFrame, config: ConjointMappingConfig) -> pd.DataFrame:
-    if config.respondent_id is not None:
-        respondent = df[config.respondent_id]
-    else:
-        respondent = pd.Series(df.index, index=df.index, name="respondent_id")
-    respondent = respondent.astype(str)
+    respondent, row_key = respondent_keys(df, config.respondent_id)
 
     blocks: list[pd.DataFrame] = []
     for task in config.tasks:
@@ -31,7 +40,7 @@ def wide_to_long(df: pd.DataFrame, config: ConjointMappingConfig) -> pd.DataFram
             block["respondent_id"] = respondent
             block["task"] = task
             block["profile"] = profile
-            block["choice_set"] = respondent + "__" + str(task)
+            block["choice_set"] = row_key + "__" + str(task)
 
             for attr in config.attributes:
                 col = attr.columns.get(task, {}).get(profile)
@@ -46,6 +55,9 @@ def wide_to_long(df: pd.DataFrame, config: ConjointMappingConfig) -> pd.DataFram
             blocks.append(block)
 
     long_df = pd.concat(blocks, ignore_index=True)
+    for attr in config.attributes:
+        sources = [df[c] for by_profile in attr.columns.values() for c in by_profile.values() if c in df.columns]
+        long_df[attr.name] = apply_levels(long_df[attr.name], attr, source_order(sources))
     long_df = long_df.sort_values(["respondent_id", "task", "profile"]).reset_index(drop=True)
     return long_df
 
@@ -66,8 +78,8 @@ def reshape_summary(long_df: pd.DataFrame, config: ConjointMappingConfig) -> dic
     attribute_coverage = {
         attr: {
             "n_missing": int(long_df[attr].isna().sum()),
-            "n_levels": int(long_df[attr].dropna().astype(str).nunique()),
-            "levels": sorted(long_df[attr].dropna().astype(str).unique().tolist()),
+            "n_levels": len(category_levels(long_df[attr])),
+            "levels": category_levels(long_df[attr]),
         }
         for attr in config.attribute_names()
     }

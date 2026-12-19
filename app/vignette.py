@@ -14,7 +14,9 @@ import re
 import pandas as pd
 import statsmodels.api as sm
 
-from .amce import build_design_matrix, format_coefficients
+from .amce import build_design_matrix, check_redundancy, format_coefficients
+from .levels import apply_levels
+from .reshape import respondent_keys
 from .schema import VignetteMappingConfig
 
 # Sufijos habituales de metadatos que acompañan a una pregunta de escala
@@ -120,12 +122,14 @@ def run_vignette_ols(df: pd.DataFrame, config: VignetteMappingConfig, baselines:
         )
     baselines = baselines or {}
     attributes = config.attribute_names()
-    column_by_attr = {a.name: a.column for a in config.attributes}
 
     sub = pd.DataFrame(index=df.index)
     sub["_outcome"] = coerce_scale_numeric(df[config.outcome_column])
-    for attr, col in column_by_attr.items():
-        sub[attr] = df[col]
+    for attr in config.attributes:
+        sub[attr.name] = apply_levels(df[attr.column], attr)
+    has_id = config.respondent_id is not None and config.respondent_id in df.columns
+    person, _ = respondent_keys(df, config.respondent_id if has_id else None)
+    sub["_person"] = person
 
     sub = sub.dropna(subset=["_outcome", *attributes])
     if sub.empty:
@@ -133,16 +137,27 @@ def run_vignette_ols(df: pd.DataFrame, config: VignetteMappingConfig, baselines:
 
     y = sub["_outcome"].astype(float)
     X, meta, baseline_map = build_design_matrix(sub, attributes, baselines)
+    check_redundancy(X, meta)
     X = sm.add_constant(X, has_constant="add")
 
+    # Si una persona valora varias viñetas (varias filas con el mismo
+    # identificador), sus respuestas no son independientes: los errores se
+    # agrupan por persona. Con una fila por persona, robustos (HC1).
+    n_people = int(sub["_person"].nunique())
+    clustered = n_people < len(sub)
+    fit_args = {"cov_type": "cluster", "cov_kwds": {"groups": sub["_person"]}} if clustered else {"cov_type": "HC1"}
     try:
-        model = sm.OLS(y, X).fit(cov_type="HC1")
+        model = sm.OLS(y, X).fit(**fit_args)
     except Exception as e:
         raise ValueError(f"No se pudo estimar el modelo OLS: {e}")
 
     conf_int = model.conf_int()
     return {
         "method": "vignette_ols",
+        "scale": "outcome",
+        "clustered": clustered,
+        "n_respondents": n_people,
+        "outcome_label": config.outcome_label or config.outcome_column,
         "n": int(model.nobs),
         "r_squared": float(model.rsquared),
         "outcome_mean": float(y.mean()),

@@ -12,6 +12,7 @@ usos...?" con una columna por motivo, no vacía si se marcó ese motivo).
 """
 import pandas as pd
 
+from .levels import category_levels, canonical_series
 from .vignette import coerce_scale_numeric
 
 
@@ -48,14 +49,14 @@ def build_crosstab(
             "n": 0,
         }
 
-    outcome_str = sub[outcome_column].astype(str)
-    group_str = sub[group_column].astype(str)
+    outcome_str = canonical_series(sub[outcome_column])
+    group_str = canonical_series(sub[group_column])
 
     counts = pd.crosstab(outcome_str, group_str)
     column_totals = counts.sum(axis=0)
     percentages = counts.div(column_totals, axis=1) * 100
 
-    group_levels = sorted(counts.columns.tolist())
+    group_levels = [g for g in category_levels(sub[group_column]) if g in counts.columns]
     numeric_outcome = coerce_scale_numeric(sub[outcome_column])
     is_numeric = numeric_outcome.notna().sum() == len(sub)
     if is_numeric:
@@ -64,7 +65,8 @@ def build_crosstab(
         numeric_by_label = dict(zip(outcome_str, numeric_outcome))
         row_levels = sorted(counts.index.tolist(), key=lambda v: numeric_by_label[v])
     else:
-        row_levels = counts.index.tolist()
+        ordered = category_levels(df[outcome_column])
+        row_levels = [r for r in ordered if r in counts.index] + [r for r in counts.index if r not in ordered]
 
     numeric_summary = None
     if is_numeric:
@@ -102,6 +104,11 @@ def build_crosstab(
     }
 
 
+# Valores que, en una pregunta de respuesta múltiple, significan «no marcada».
+UNMARKED = {"0", "no", "false", "falso", "no mencionado", "no mencionada", "no menciona", "no marcado", "no marcada",
+            "no seleccionado", "no seleccionada", "not selected", "unchecked", "not mentioned"}
+
+
 def build_multi_response_summary(
     df: pd.DataFrame,
     items: list[dict],
@@ -115,9 +122,10 @@ def build_multi_response_summary(
     si se indica.
 
     `selected_value`: si se da, cuenta como "marcada" solo cuando la
-    columna vale exactamente ese texto; si es `None`, cualquier valor no
-    nulo cuenta como marcada (el patrón habitual de estos ficheros: nulo =
-    no se marcó esa opción).
+    columna vale exactamente ese texto; si es `None`, cuenta como
+    marcada con cualquier valor que no sea nulo ni un «no» (0, "No", "No
+    mencionado"...): unos ficheros dejan vacía la opción no marcada y otros
+    la guardan como 0.
     """
     columns = [it["column"] for it in items]
     present_cols = [c for c in columns if c in df.columns]
@@ -131,7 +139,7 @@ def build_multi_response_summary(
         if it.get("selected_value") is not None:
             selected_masks[col] = series.astype(str) == str(it["selected_value"])
         else:
-            selected_masks[col] = series.notna()
+            selected_masks[col] = series.notna() & ~canonical_series(series).str.strip().str.casefold().isin(UNMARKED)
 
     any_selected = pd.Series(False, index=df.index)
     for mask in selected_masks.values():
@@ -165,8 +173,8 @@ def build_multi_response_summary(
 
     if group_column and group_column in df.columns:
         by_group = {}
-        for level in sorted(df[group_column].dropna().astype(str).unique()):
-            level_mask = valid_base & (df[group_column].astype(str) == level)
+        for level in category_levels(df[group_column]):
+            level_mask = valid_base & (canonical_series(df[group_column]) == level)
             by_group[level] = _summary_for(level_mask)
         result["by_group"] = by_group
 
