@@ -20,7 +20,9 @@ import re
 import numpy as np
 import pandas as pd
 
+from .levels import apply_levels, canonical, canonical_series, source_order
 from .mapping import looks_like_missing_value
+from .reshape import respondent_keys
 from .schema import ExternalDesignMappingConfig
 
 _CATCH_ALL_HINTS = ("resto", "otra", "otro", "other", "rest", "demás", "demas")
@@ -98,13 +100,13 @@ def suggest_value_map(
     """
     observed = sorted(respondent_df[respondent_column].dropna().astype(str).unique())
     design_by_lower = {v.strip().casefold(): v for v in design_values}
-    design_by_number = {v.strip(): v for v in design_values if v.strip().lstrip("-").isdigit()}
+    design_by_number = {canonical(v): v for v in design_values if canonical(v).lstrip("-").isdigit()}
 
     value_map: dict[str, str] = {}
     for v in observed:
         match = design_by_lower.get(v.strip().casefold())
         if not match:
-            m = _TRAILING_NUMBER_RE.search(v.strip())
+            m = _TRAILING_NUMBER_RE.search(canonical(v))
             if m:
                 match = design_by_number.get(m.group(1))
         if match:
@@ -158,6 +160,7 @@ def validate_external_design_config(
     avisos y la usuaria decida.
     """
     issues: list[dict] = []
+    report = join_report(respondent_df, design_df, config)
 
     def warn(text: str) -> None:
         issues.append({"text": text, "severity": "warning"})
@@ -179,10 +182,11 @@ def validate_external_design_config(
             warn(f'La columna de cruce "{jk.design_column}" no existe en el fichero de diseño.')
         if jk.respondent_column not in respondent_df.columns:
             warn(f'La columna de cruce "{jk.respondent_column}" no existe en el fichero de respuestas.')
-        elif jk.value_map:
+        elif jk.value_map or jk.default_design_value:
             observed_series = respondent_df[jk.respondent_column].dropna().astype(str)
             observed = set(observed_series.unique())
-            unmapped = observed - set(jk.value_map.keys())
+            translated = {canonical(k) for k in jk.value_map}
+            unmapped = {v for v in observed if canonical(v) not in translated}
             if jk.default_design_value:
                 # Nada de lo no traducido se pierde (cae en el valor por defecto),
                 # pero un valor que solo caiga ahí porque nunca se comprobó de
@@ -202,7 +206,8 @@ def validate_external_design_config(
             elif unmapped:
                 missing_like = sorted(v for v in unmapped if looks_like_missing_value(v))
                 unrecognized = sorted(v for v in unmapped if not looks_like_missing_value(v))
-                if unrecognized:
+                # Si el cruce real los deja fuera, el aviso de abajo ya lo cuenta.
+                if unrecognized and not report["n_unmatched"]:
                     warn(
                         f'La clave de cruce "{jk.respondent_column}" tiene valores sin traducir y sin un valor '
                         f"por defecto: {', '.join(unrecognized)}. Esas filas no podrán cruzarse con el diseño."
@@ -214,7 +219,53 @@ def validate_external_design_config(
         if choice_col not in respondent_df.columns:
             warn(f'La columna de elección "{choice_col}" de la tarea "{task}" no existe en el fichero de respuestas.')
 
+    if report["n_unmatched"]:
+        warn(
+            f"{report['n_unmatched']} de {report['n_people']} personas vieron una versión que no está en el fichero de "
+            f"diseño. Valores sin pareja: {', '.join(report['unmatched_values'])}. Esas personas quedan fuera del análisis."
+        )
+    if report["n_missing_key"]:
+        warn(
+            f"{report['n_missing_key']} personas no tienen dato en la clave de cruce. No se puede saber qué "
+            "perfiles vieron, así que quedarán fuera del análisis."
+        )
+    if report["n_conflicts"]:
+        warn(
+            f"El diseño tiene {report['n_conflicts']} filas contradictorias: la misma versión, tarea y perfil con atributos "
+            "distintos. Puede faltar una clave de cruce; se usaría solo la primera."
+        )
+
     return issues
+
+
+def join_report(respondent_df: pd.DataFrame, design_df: pd.DataFrame, config: ExternalDesignMappingConfig) -> dict:
+    """Comprueba el cruce de verdad, no solo que existan las columnas:
+    cuántas personas no encuentran su versión en el diseño, por qué, y si el
+    diseño tiene filas contradictorias para una misma combinación."""
+    join_cols = [jk.design_column for jk in config.join_keys]
+    report = {"n_people": len(respondent_df), "n_missing_key": 0, "n_unmatched": 0, "unmatched_values": [], "n_conflicts": 0}
+    key_cols = [*join_cols, config.design_task_column, config.design_profile_column]
+    attr_cols = [a.design_column for a in config.attributes]
+    if any(c not in design_df.columns for c in [*key_cols, *attr_cols]):
+        return report
+    unique_rows = design_df[list(dict.fromkeys([*key_cols, *attr_cols]))].drop_duplicates()
+    report["n_conflicts"] = int(unique_rows.duplicated(subset=key_cols).sum())
+    if join_cols:
+        join_df = _resolve_join_frame(respondent_df, config)
+        missing = join_df.isna().any(axis=1)
+        raw_missing = pd.Series(False, index=respondent_df.index)
+        for jk in config.join_keys:
+            if jk.respondent_column in respondent_df.columns:
+                raw_missing |= respondent_df[jk.respondent_column].isna()
+        available = set(map(tuple, pd.DataFrame({c: canonical_series(design_df[c]) for c in join_cols}).dropna().to_numpy()))
+        found = pd.Series([tuple(r) in available for r in join_df.to_numpy()], index=join_df.index)
+        unmatched = ~raw_missing & (missing | ~found)
+        report["n_missing_key"] = int(raw_missing.sum())
+        report["n_unmatched"] = int(unmatched.sum())
+        cols = [jk.respondent_column for jk in config.join_keys if jk.respondent_column in respondent_df.columns]
+        rows = respondent_df.loc[unmatched, cols].drop_duplicates().head(8)
+        report["unmatched_values"] = [" / ".join(canonical(v) for v in r) for r in rows.to_numpy()]
+    return report
 
 
 def _resolve_join_frame(respondent_df: pd.DataFrame, config: ExternalDesignMappingConfig) -> pd.DataFrame:
@@ -223,24 +274,25 @@ def _resolve_join_frame(respondent_df: pd.DataFrame, config: ExternalDesignMappi
         if jk.respondent_column not in respondent_df.columns:
             join_df[jk.design_column] = np.nan
             continue
-        raw = respondent_df[jk.respondent_column].astype(str)
-        if jk.value_map:
-            mapped = raw.map(jk.value_map)
-            if jk.default_design_value is not None:
-                mapped = mapped.fillna(jk.default_design_value)
+        raw = canonical_series(respondent_df[jk.respondent_column])
+        if jk.value_map or jk.default_design_value:
+            value_map = {canonical(k): canonical(v) for k, v in jk.value_map.items()}
+            mapped = raw.map(value_map)
+            if jk.default_design_value:
+                # Solo para quien tiene un valor que no se tradujo. A quien no
+                # tiene dato no se le puede suponer ninguno: queda sin cruzar.
+                fallback = mapped.isna() & raw.notna()
+                mapped[fallback] = canonical(jk.default_design_value)
         else:
             mapped = raw
-        join_df[jk.design_column] = mapped
+        join_df[jk.design_column] = mapped.astype(object)
     return join_df
 
 
 def build_long_df(
     respondent_df: pd.DataFrame, design_df: pd.DataFrame, config: ExternalDesignMappingConfig
 ) -> pd.DataFrame:
-    if config.respondent_id is not None:
-        respondent = respondent_df[config.respondent_id].astype(str)
-    else:
-        respondent = pd.Series(respondent_df.index.astype(str), index=respondent_df.index)
+    respondent, row_key = respondent_keys(respondent_df, config.respondent_id)
 
     join_df = _resolve_join_frame(respondent_df, config)
     join_cols = [jk.design_column for jk in config.join_keys]
@@ -265,7 +317,7 @@ def build_long_df(
             block["respondent_id"] = respondent
             block["task"] = str(task)
             block["profile"] = str(profile)
-            block["choice_set"] = respondent + "__" + str(task)
+            block["choice_set"] = row_key + "__" + str(task)
 
             if join_cols:
                 merge_left = join_df.copy()
@@ -276,9 +328,9 @@ def build_long_df(
                 # "19"). Se homogeneiza a texto en ambos lados para poder cruzar.
                 design_side = profile_rows[join_cols + attr_cols].copy()
                 for col in join_cols:
-                    design_side[col] = design_side[col].astype(str)
+                    design_side[col] = canonical_series(design_side[col])
                 merged = merge_left.merge(
-                    design_side.drop_duplicates(subset=join_cols),
+                    design_side.dropna(subset=join_cols).drop_duplicates(subset=join_cols),
                     on=join_cols,
                     how="left",
                 )
@@ -301,5 +353,7 @@ def build_long_df(
             blocks.append(block)
 
     long_df = pd.concat(blocks, ignore_index=True)
+    for attr in config.attributes:
+        long_df[attr.name] = apply_levels(long_df[attr.name], attr, source_order([design_df[attr.design_column]]))
     long_df = long_df.sort_values(["respondent_id", "task", "profile"]).reset_index(drop=True)
     return long_df

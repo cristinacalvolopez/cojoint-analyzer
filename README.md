@@ -1,37 +1,54 @@
 # Cojoint Analyzer
 
-Aplicación web para analizar experimentos de elección conjunta (conjoint) y
-de viñeta: detecta y mapea las variables de un fichero en formato ancho, reestructura 
-a formato largo cuando hace falta y estima el efecto de cada atributo —AMCE por OLS
-clustered/logit condicional para elección, OLS para viñeta— con un dot plot
-exportable listo para publicación.
+Aplicación web para analizar experimentos de elección entre perfiles
+(conjoint) y de viñeta. Reconoce el diseño del fichero, lo enseña con un
+ejemplo real, comprueba los datos y estima el AMCE de cada atributo, con
+gráficos y tablas listos para publicar y una explicación con los valores
+propios.
 
 Un mismo fichero puede contener más de un experimento (p. ej. un conjoint de
 elección y una o varias viñetas administradas a submuestras distintas de la
 misma encuesta): la sesión no está limitada a un único mapeo, sino a una
-colección de **conjuntos**, cada uno con su propio tipo, su propio filtro de
+colección de **experimentos**, cada uno con su propio tipo, su propio filtro de
 submuestra opcional y su propio mapeo/resultado independientes. Cuando los
 atributos de un conjoint de elección no están incrustados en el fichero de
 respuestas sino en un fichero de diseño/plan de bloques aparte, un tercer
-tipo de conjunto (`conjoint_design`) permite subir ese fichero y cruzarlo.
+tipo de experimento (`conjoint_design`) permite subir ese fichero y cruzarlo.
 
-Los datos se procesan solo en memoria mientras la aplicación está en
-marcha; no se escriben en disco ni se envían a ningún servidor externo.
+Los datos se procesan en tu ordenador y no se envían a ningún servidor
+externo. La sesión vive en memoria. Solo se usan ficheros temporales, que se
+borran al momento, para leer y exportar `.sav` y `.dta`, porque la librería
+que maneja esos formatos lo exige.
+
+## Cómo se usa
+
+Un solo menú lateral, con los pasos en orden:
+
+1. **Datos**: las variables del fichero. Permite crear una variable de dos
+   categorías a partir de una escala.
+2. **Diseño**: se elige el tipo de experimento con dos preguntas y la
+   aplicación enseña lo que ha encontrado (tareas, perfiles, atributos y una
+   tarea real tal como la vio una persona). Se confirma, o se corrige.
+3. **Comprobar**: avisos con el número de casos y un botón para arreglarlos
+   (identificadores repetidos, tareas sin respuesta, códigos tipo 99, niveles
+   con pocos casos, versiones sin pareja en el diseño). Aquí se cambian
+   también los nombres, el orden y la agrupación de los niveles.
+4. **Resultados**: *Descriptivos* (porcentajes y medias) y *Efectos* (AMCE).
+   «Sobre tus datos» explica cada resultado con sus propios números.
+
+«Descargar» reúne gráficos, tablas, datos preparados y proyecto. «Historial»
+permite volver a cualquier punto anterior.
 
 ## Arquitectura
 
-Mismo patrón que [`pretest-analyzer`](https://github.com/cristinacalvolopez/pretest-analyzer):
-un backend FastAPI sin estado persistente (sesión en memoria, TTL de 4h) que
-sirve una SPA estática sin build step (HTML + CSS + un único `app.js`, sin
-framework ni bundler). La estética —tokens de color, tipografía, cards,
-tabs, sidebar, modal, checklist, badges— se reutiliza literalmente de ese
-repositorio para que ambas herramientas se sientan como parte de la misma
-suite.
+Un backend FastAPI sin estado persistente (sesión en memoria, que caduca tras
+4 horas sin uso) sirve una página estática sin paso de compilación: HTML, CSS
+y módulos de JavaScript nativos, sin framework.
 
 ```
 ┌─────────────────────┐      ┌──────────────────────────────────────────┐
 │   static/index.html │      │                 app/main.py               │
-│   static/app.js      │◄────┤  FastAPI: upload · experiments · mapping  │
+│   static/js/*.js     │◄────┤  FastAPI: upload · experiments · mapping  │
 │   static/styles.css  │ REST│  · design · reshape · amce/vignette       │
 └─────────────────────┘      └───────────────┬────────────────────────────┘
                                               │
@@ -47,13 +64,19 @@ suite.
                                     del fichero reestructurado
 ```
 
-(No representado en el diagrama por espacio: `app/crosstab.py`, tablas
-comparativas y conjuntos de respuesta múltiple para conjuntos de viñeta.)
+Además, usados por todos los tipos de experimento:
 
-### Conjuntos: varios experimentos por sesión
+- `app/levels.py`: nombre, orden y agrupación de los niveles. También iguala
+  las formas de un mismo código (`1`, `1.0`, `"1"`) antes de comparar.
+- `app/review.py`: los avisos del paso «Comprobar».
+- `app/explain.py`: los textos de «Sobre tus datos».
+- `app/project.py`: guardar y abrir proyectos.
+- `app/crosstab.py`: descriptivos y preguntas de respuesta múltiple.
+
+### Varios experimentos por sesión
 
 `app/store.py` guarda, por sesión, el dataframe original **y una colección
-de conjuntos** (no un único mapeo). Cada conjunto tiene:
+de experimentos** (no un único mapeo). Cada experimento tiene:
 
 - Un **tipo**: `conjoint` (elección entre perfiles enfrentados, atributos
   incrustados en el propio fichero), `vignette` (perfil/estímulo único,
@@ -61,16 +84,20 @@ de conjuntos** (no un único mapeo). Cada conjunto tiene:
   atributos viven en un fichero de diseño aparte, cruzado por versión/bloque
   — ver más abajo).
 - Un **filtro de submuestra** opcional (`SampleFilter`: columna + valores),
-  para restringir el conjunto a las filas de una columna tipo `MODULO`
+  para restringir el experimento a las filas de una columna tipo `MODULO`
   cuando el fichero reparte varios experimentos entre distintas submuestras
   de la misma encuesta.
 - Su propio mapeo y, para conjoint, el fichero largo ya reestructurado.
 
-La interfaz (`static/app.js`) muestra un panel "Conjuntos" en la barra
-lateral (crear, renombrar, duplicar como plantilla, eliminar) y adapta el
-asistente de pasos al tipo del conjunto activo.
+La interfaz los muestra en el menú lateral, cada uno con sus pasos, y permite
+renombrarlos, duplicarlos y eliminarlos.
 
-### Flujo funcional — conjuntos de tipo "elección" (conjoint)
+Cada cambio guarda antes una copia ligera del estado, así que se puede
+deshacer. El **proyecto** (`.cojoint`) es un ZIP con los ficheros originales y
+la configuración en JSON: contiene los datos. La **configuración** (`.json`) no
+incluye las respuestas, y se aplica tras volver a subir el mismo fichero.
+
+### Flujo funcional — experimentos de tipo "elección" (conjoint)
 
 1. **Mapeo de variables** (`app/mapping.py`, `app/schema.py`): al subir el
    archivo, `suggest_mapping()` reconoce por regex el patrón
@@ -104,12 +131,17 @@ asistente de pasos al tipo del conjunto activo.
      Hopkins & Yamamoto, 2014).
    - `clogit`: logit condicional (`statsmodels.discrete.conditional_models.ConditionalLogit`)
      dentro de cada conjunto de elección, explotando directamente el
-     diseño de elección forzada.
+     diseño de elección forzada. Sus coeficientes son log-odds, no AMCE: la
+     interfaz los rotula así y añade la razón de odds (OR).
+
+   Si dos atributos llevan la misma información, la estimación se detiene y
+   los nombra, en vez de repartir el efecto entre ellos (`check_redundancy`).
+
    El resultado se sirve ya listo para graficar (`plot_rows`, con la
    categoría de referencia incluida en `estimate = 0`) y la tabla de
    coeficientes completa con IC 95% y p-valor.
 
-### Flujo funcional — conjuntos de tipo "viñeta"
+### Flujo funcional — experimentos de tipo "viñeta"
 
 A diferencia del conjoint, en una viñeta cada entrevistado ve un único
 perfil o estímulo (a menudo aleatorizado entre unas pocas versiones, p. ej.
@@ -134,8 +166,11 @@ es una observación completa.
    las respuestas más frecuentes.
 2. **Estimación** (`run_vignette_ols`): OLS del resultado sobre dummies de
    cada atributo, con errores robustos (`cov_type="HC1"`); mismo formato de
-   coeficientes que el AMCE, así que reutiliza el mismo dot plot y tabla.
-3. **Tablas comparativas** (`app/crosstab.py`, paso "Tablas" del asistente):
+   coeficientes que el conjoint. Si los niveles se asignaron al azar, el
+   coeficiente es también un AMCE, en puntos de la escala del resultado. Si el
+   identificador se repite (varias viñetas por persona), los errores se
+   agrupan por persona (`cov_type="cluster"`).
+3. **Descriptivos** (`app/crosstab.py`):
    para cuando no hay una única variable dependiente y lo que interesa es
    comparar varias preguntas a la vez por el atributo que le tocó a cada
    entrevistado (p. ej. un experimento con varias variables de resultado
@@ -146,15 +181,15 @@ es una observación completa.
    tener que volver a mapear nada ni comprometerse a una única variable.
    `build_multi_response_summary()` cubre además "conjuntos de respuesta
    múltiple" (preguntas de marca-todas-las-que-apliquen, una columna binaria
-   por opción): % de casos que marcó cada opción, con la base = quienes
-   respondieron algo en ese conjunto (no el total de la muestra), desglosable
+   por opción): % de casos que marcó cada opción (vacío, 0 o «No» cuentan como no marcada), con la base = quienes
+   respondieron algo en esa pregunta (no el total de la muestra), desglosable
    por un atributo. Por último, `POST /api/columns/{sesión}/recode` permite
    crear una columna dicotómica derivada de cualquier numérica (p. ej. una
    escala 0-10 recodificada a "buena"/"no buena"), disponible de inmediato en
    toda la sesión — útil para leer una escala como un simple % en vez de una
    tabla de 11 filas.
 
-### Flujo funcional — conjuntos de tipo "elección con diseño externo"
+### Flujo funcional — experimentos de tipo "elección con diseño externo"
 
 Algunos experimentos de elección exportan solo la respuesta (qué perfil ganó
 cada pantalla, p. ej. "Opción 1" vs "Opción 2") y un código de
@@ -167,9 +202,9 @@ bloques por región). `app/design_join.py` cruza ambos ficheros y produce un
 fichero largo con la misma forma que `reshape.wide_to_long()`, así que
 `amce.py` lo procesa sin ningún cambio.
 
-1. **Subir el fichero de diseño** (`POST /api/design/{sesión}/{conjunto}/upload`):
+1. **Subir el fichero de diseño** (`POST /api/design/{sesión}/{experimento}/upload`):
    un segundo fichero (xlsx/csv/dta/sav), independiente del de respuestas,
-   asociado a este conjunto.
+   asociado a este experimento.
 2. **Tarea y perfil** (`suggest_task_profile_columns`): heurística por
    nombre habitual ("Escenario"/"set"/"tarea" para la tarea; "Ficha"/
    "posición"/"perfil" para el perfil) y, si no hay coincidencia, por
@@ -193,16 +228,17 @@ fichero largo con la misma forma que `reshape.wide_to_long()`, así que
    avisa incluso de los valores que caen en el valor por defecto sin haber
    hecho ninguna coincidencia real, el caso silencioso más peligroso:
    p. ej. "Costa del Norte" cayendo en "Resto de zonas" en vez de en
-   "Zona Norte").
+   "Zona Norte"). Quien no tiene dato en la clave nunca recibe el valor
+   por defecto: queda fuera y se avisa.
 5. **Aplicar** (`build_long_df`): cruza (`pd.merge`) el fichero de
    respuestas con el de diseño por las claves de cruce confirmadas, y arma
    el mismo fichero largo que produciría un conjoint normal — a partir de
    aquí, reestructuración, estimación, dot plot y descarga son exactamente
-   los mismos que para un conjunto de tipo elección.
+   los mismos que para un experimento de tipo elección.
 
 ### Manejo de metadatos y etiquetas (Stata/SPSS)
 
-`app/readers.py` sigue las mismas prácticas que `pretest-analyzer`:
+`app/readers.py`:
 
 - Conserva la etiqueta descriptiva de variable (`variable_labels()` en
   Stata, `column_labels` en SPSS) por separado del nombre técnico de
@@ -229,21 +265,32 @@ fichero largo con la misma forma que `reshape.wide_to_long()`, así que
 ```
 cojoint-analyzer/
 ├── app/
-│   ├── main.py         # rutas FastAPI (sesión, conjuntos, mapping/reshape/amce, vignette)
+│   ├── main.py         # rutas FastAPI (sesión, experimentos, mapping/reshape/amce, vignette)
 │   ├── readers.py      # lectura de xlsx / csv / dta / sav (datos, etiquetas, fix de acentos)
 │   ├── schema.py        # modelos pydantic (ConjointMappingConfig, VignetteMappingConfig, SampleFilter...)
 │   ├── mapping.py       # detección automática (conjoint) + validación del mapeo
 │   ├── reshape.py       # motor de transformación wide -> long (conjoint)
 │   ├── amce.py           # estimación AMCE (OLS clustered / clogit) + utilidades compartidas
-│   ├── vignette.py       # detección, validación y estimación OLS para conjuntos de viñeta
+│   ├── vignette.py       # detección, validación y estimación OLS para experimentos de viñeta
 │   ├── design_join.py     # cruce fichero de diseño externo × respuestas (conjoint_design)
 │   ├── crosstab.py        # tablas comparativas y conjuntos de respuesta múltiple (viñeta)
 │   ├── export.py          # descarga del fichero reestructurado/mapeado en xlsx/sav/dta/csv
-│   └── store.py          # sesiones en memoria: dataset + colección de conjuntos
+│   ├── levels.py          # nombre, orden y agrupación de niveles
+│   ├── review.py          # avisos del paso «Comprobar»
+│   ├── explain.py         # textos de «Sobre tus datos»
+│   ├── project.py         # guardar y abrir proyectos .cojoint
+│   └── store.py           # sesiones en memoria, experimentos e historial
 ├── static/
 │   ├── index.html
-│   ├── styles.css        # mismos design tokens que pretest-analyzer
-│   └── app.js             # SPA sin build step (conjuntos, mapeo, ayuda, dot plot SVG, export)
+│   ├── styles.css        # colores, tipografía y componentes
+│   └── js/
+│       ├── app.js         # estado, menú, acciones generales y descargas
+│       ├── design.js      # paso «Diseño»
+│       ├── results.js     # pasos «Comprobar» y «Resultados»
+│       ├── charts.js      # gráficos SVG y su exportación
+│       ├── art.js         # dibujos de los tipos de experimento
+│       ├── help.js        # ayuda
+│       └── util.js        # utilidades comunes
 ├── tests/
 │   ├── conftest.py        # generador de datos wide sintéticos con efecto conocido
 │   ├── test_reshape.py
@@ -256,7 +303,8 @@ cojoint-analyzer/
 │   ├── test_design_join_api.py
 │   ├── test_crosstab.py
 │   ├── test_crosstab_api.py
-│   └── test_api.py        # integración: varios conjuntos por sesión, filtro, viñeta, descargas
+│   ├── test_fiabilidad.py # niveles, cruce, revisión, historial y proyectos
+│   └── test_api.py        # integración: varios experimentos por sesión, filtro, viñeta, descargas
 ├── sample_data/
 │   └── generate_sample.py # genera un CSV ancho de ejemplo (300 x 8 tareas x 2 perfiles)
 ├── launcher.py             # arranque para la app de macOS (servidor + abrir navegador)
@@ -283,14 +331,7 @@ uvicorn app.main:app --reload
 
 Abre [http://localhost:8000](http://localhost:8000) y sube
 `sample_data/conjoint_sample_wide.csv` (o tu `.dta`/`.sav`/`.xlsx` real)
-para probar el flujo completo. Subir el archivo no crea ningún conjunto
-todavía: antes de nada hay que elegir el tipo del primero (elección,
-viñeta, o elección con diseño externo); usa el botón "+" del panel
-"Conjuntos" para añadir más (p. ej. una viñeta, o el mismo tipo filtrado
-a otra submuestra). El botón "Guardar configuración" del mismo panel
-descarga un JSON con el tipo/filtro/mapeo de todos los conjuntos de la
-sesión, para reimportarlo más tarde (volviendo a subir el mismo fichero
-de datos) y seguir trabajando sin rehacer el mapeo a mano.
+para probar el flujo completo.
 
 ### Tests
 
@@ -303,17 +344,16 @@ Los tests generan datos sintéticos con un efecto conocido en un atributo
 (`material_effect`) y comprueban que tanto el OLS clustered como el logit
 condicional lo recuperan con el signo y la significatividad esperados —
 no solo que el código no lance excepciones. `test_api.py` cubre además el
-modelo de varios conjuntos por sesión (filtro de submuestra, viñeta,
+modelo de varios experimentos por sesión (filtro de submuestra, viñeta,
 duplicar/eliminar) con el `TestClient` de FastAPI.
 
 ## Notas de despliegue
 
-- Sin base de datos ni almacenamiento persistente: cada sesión vive en
-  memoria del proceso durante 4 horas como máximo (`app/store.py`),
-  deliberado porque la base contiene datos de entrevistas sensibles.
+- Sin base de datos: cada sesión vive en la memoria del proceso y se borra tras
+  4 horas sin uso (`app/store.py`), porque los datos pueden ser sensibles.
 - Límite de subida: 50 MB por archivo (`MAX_UPLOAD_BYTES` en `app/main.py`).
-- Para producción, ejecuta detrás de un proceso manager (`uvicorn` con
-  `--workers`, o un servicio systemd/Docker) y sin `--reload`.
+- Ejecútala con **un solo proceso**, sin `--workers`: las sesiones están en la
+  memoria de ese proceso y los demás no las verían.
 
 ### App de macOS (doble clic, sin terminal)
 

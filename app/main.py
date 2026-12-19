@@ -1,18 +1,24 @@
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import Body, FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+import numpy as np
 import pandas as pd
 
 from . import amce as amcemod
 from . import crosstab as crosstabmod
 from . import design_join as designmod
+from . import explain as explainmod
 from . import export as exportmod
+from . import levels as levelsmod
 from . import mapping as mappingmod
+from . import project as projectmod
 from . import reshape as reshapemod
+from . import review as reviewmod
 from . import store
 from . import vignette as vignettemod
 from .readers import read_dataset
@@ -25,9 +31,12 @@ from .schema import (
     ExperimentDuplicate,
     ExperimentUpdate,
     ExternalDesignMappingConfig,
+    LevelsUpdate,
+    MissingCodes,
     MultiResponseRequest,
     RecodeRequest,
     SampleFilter,
+    SessionConfig,
     TableExportRequest,
     VignetteEstimateRequest,
     VignetteMappingConfig,
@@ -41,6 +50,11 @@ STATIC_DIR = BASE_DIR / "static"
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 
 app = FastAPI(title="Cojoint Analyzer")
+
+
+@app.exception_handler(store.NotFound)
+async def not_found(_request, exc: store.NotFound):
+    return JSONResponse({"detail": str(exc)}, status_code=404)
 
 
 def _get_df_or_404(session_id: str):
@@ -73,45 +87,86 @@ def _get_long_df_or_400(session_id: str, experiment_id: str):
     _get_experiment_or_404(session_id, experiment_id)
     long_df = store.get_experiment_long_df(session_id, experiment_id)
     if long_df is None:
-        raise HTTPException(400, "Todavía no se ha aplicado un mapeo de variables para este conjunto.")
+        raise HTTPException(400, "Confirma primero el diseño de este experimento.")
     return long_df
 
 
 # ---------- Carga de datos ----------
 
 
-@app.post("/api/upload")
-async def upload(file: UploadFile = File(...)):
-    content = await file.read()
+def _read_or_400(filename: str, content: bytes):
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "El archivo supera el límite de 50 MB.")
-
     try:
-        df, labels = read_dataset(file.filename, content)
+        df, labels = read_dataset(filename, content)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
         raise HTTPException(400, f"No se pudo leer el archivo: {e}")
-
     if df.shape[1] == 0:
         raise HTTPException(400, "El archivo no contiene columnas.")
+    return df, labels
 
-    session_id = store.create_session(df, file.filename, labels)
-    columns = [{"name": c, "label": labels.get(c, c)} for c in df.columns]
 
+def _open_session(filename: str, content: bytes) -> str:
+    df, labels = _read_or_400(filename, content)
+    return store.create_session(df, filename, labels, content)
+
+
+def _columns(session_id: str) -> list[dict]:
+    labels = store.get_labels(session_id)
+    return [{"name": c, "label": labels.get(c, c)} for c in store.get_df(session_id).columns]
+
+
+def _session_payload(session_id: str) -> dict:
+    df = store.get_df(session_id)
     return {
         "session_id": session_id,
-        "filename": file.filename,
+        "filename": store.get_filename(session_id),
         "n_rows": int(df.shape[0]),
         "n_cols": int(df.shape[1]),
-        "columns": columns,
+        "columns": _columns(session_id),
         # No se crea ningún conjunto todavía: el primer paso, antes de nada,
         # es que el usuario elija de qué tipo es su primer conjunto (ver
         # POST /api/experiments/{session_id}). Antes se creaba uno "de
         # elección" por defecto en silencio, lo que confundía cuando el
         # primer experimento del fichero era en realidad una viñeta.
         "experiments": store.list_experiments(session_id),
+        "history": store.get_history(session_id),
     }
+
+
+@app.post("/api/upload")
+async def upload(file: UploadFile = File(...)):
+    return _session_payload(_open_session(file.filename, await file.read()))
+
+
+@app.get("/api/session/{session_id}")
+async def get_session(session_id: str):
+    return _session_payload(session_id)
+
+
+@app.get("/api/columns/{session_id}/overview")
+async def columns_overview(session_id: str):
+    """Ficha de cada variable para el paso «Datos»: tipo, niveles y huecos."""
+    df = _get_df_or_404(session_id)
+    labels = store.get_labels(session_id)
+    out = []
+    for c in df.columns:
+        col = df[c]
+        counts = col.value_counts()
+        counts = counts[counts > 0]
+        numeric = pd.api.types.is_numeric_dtype(col) and not pd.api.types.is_bool_dtype(col)
+        kind = "constante" if len(counts) <= 1 else "numérica" if numeric and len(counts) > 10 else "categorías" if len(counts) <= 20 else "texto"
+        item = {"name": c, "label": labels.get(c, c), "kind": kind, "n_valid": int(col.notna().sum()),
+                "n_missing": int(col.isna().sum()), "n_levels": int(len(counts))}
+        if kind == "numérica":
+            item["range"] = [float(col.min()), float(col.max())]
+            item["mean"] = float(col.mean())
+        else:
+            item["top"] = [{"value": levelsmod.canonical(v), "n": int(n)} for v, n in counts.head(3).items()]
+        out.append(item)
+    return {"columns": out, "n_rows": int(len(df))}
 
 
 @app.get("/api/variables/{session_id}")
@@ -123,7 +178,7 @@ async def variables(session_id: str):
 
 
 @app.get("/api/columns/{session_id}/values")
-async def column_values(session_id: str, column: str, limit: int = 50):
+async def column_values(session_id: str, column: str, limit: int = 2000):
     df = _get_df_or_404(session_id)
     if column not in df.columns:
         raise HTTPException(404, f'La columna "{column}" no existe en el fichero.')
@@ -143,6 +198,10 @@ _RECODE_OPERATORS = {
 
 @app.post("/api/columns/{session_id}/recode")
 async def recode_column(session_id: str, payload: RecodeRequest):
+    return _recode(session_id, payload)
+
+
+def _recode(session_id: str, payload: RecodeRequest) -> dict:
     df = _get_df_or_404(session_id)
     if payload.source_column not in df.columns:
         raise HTTPException(404, f'La columna "{payload.source_column}" no existe en el fichero.')
@@ -153,18 +212,15 @@ async def recode_column(session_id: str, payload: RecodeRequest):
     if numeric.notna().sum() == 0:
         raise HTTPException(400, f'La columna "{payload.source_column}" no tiene ningún valor numérico que recodificar.')
 
+    store.record(session_id, f"Nueva variable «{payload.new_column}»")
     condition = _RECODE_OPERATORS[payload.operator](numeric, payload.threshold)
     recoded = pd.Series(pd.NA, index=df.index, dtype="object")
     recoded[numeric.notna() & condition] = payload.true_label
     recoded[numeric.notna() & ~condition] = payload.false_label
 
     label = payload.new_label or f"{payload.new_column} ({payload.source_column} {payload.operator} {payload.threshold:g})"
-    store.add_derived_column(session_id, payload.new_column, recoded, label)
-
-    df = store.get_df(session_id)
-    labels = store.get_labels(session_id)
-    columns = [{"name": c, "label": labels.get(c, c)} for c in df.columns]
-    return {"columns": columns, "new_column": payload.new_column}
+    store.add_derived_column(session_id, payload.new_column, recoded, label, payload.model_dump())
+    return {"columns": _columns(session_id), "new_column": payload.new_column}
 
 
 @app.delete("/api/session/{session_id}")
@@ -183,23 +239,107 @@ async def export_session_config(session_id: str):
     el fichero de diseño de un conjunto "elección con diseño externo" (hay
     que volver a subirlo aparte; por eso su mapeo no se puede reaplicar
     solo con este archivo)."""
-    _get_df_or_404(session_id)
+    return _config(session_id)
+
+
+def _config(session_id: str) -> dict:
     records = store.list_experiment_records(session_id)
     return {
         "app": "cojoint-analyzer",
-        "config_version": 1,
+        "config_version": 2,
         "source_filename": store.get_filename(session_id),
+        "recodes": store.get_recodes(session_id),
         "experiments": [
             {
                 "name": e["name"],
                 "kind": e["kind"],
                 "sample_filter": e["sample_filter"].model_dump() if e["sample_filter"] else None,
+                "missing_codes": e["missing_codes"],
                 "mapping": e["mapping"].model_dump() if e["mapping"] else None,
                 "design_filename": e.get("design_filename"),
             }
             for e in records
         ],
     }
+
+
+_MAPPING_MODELS = {"conjoint": ConjointMappingConfig, "vignette": VignetteMappingConfig, "conjoint_design": ExternalDesignMappingConfig}
+
+
+def _restore(session_id: str, config: SessionConfig, designs: dict[int, tuple[str, bytes]] | None = None) -> dict:
+    """Recrea los experimentos de una configuración guardada. Lo que no se
+    pueda recrear se explica, sin impedir que se recupere el resto."""
+    restored, pending, failed = [], [], []
+    existing = set(store.get_df(session_id).columns)
+    for recode in config.recodes:
+        if recode.new_column in existing:
+            continue
+        try:
+            _recode(session_id, recode)
+        except HTTPException as e:
+            failed.append(f"Variable «{recode.new_column}»: {e.detail}")
+    for index, spec in enumerate(config.experiments):
+        name = str(spec.get("name") or f"Experimento {index + 1}")
+        try:
+            kind = spec["kind"]
+            sample_filter = SampleFilter(**spec["sample_filter"]) if spec.get("sample_filter") else None
+            experiment_id = store.create_experiment(session_id, name, kind, sample_filter)
+            for column, values in (spec.get("missing_codes") or {}).items():
+                store.set_missing_codes(session_id, experiment_id, [column], values)
+            if designs and index in designs:
+                filename, content = designs[index]
+                design_df, _ = _read_or_400(filename, content)
+                store.set_experiment_design_df(session_id, experiment_id, design_df, filename, content)
+            elif kind == "conjoint_design":
+                pending.append(name)
+                continue
+            if spec.get("mapping"):
+                _apply(session_id, experiment_id, _MAPPING_MODELS[kind](**spec["mapping"]))
+            restored.append(name)
+        except HTTPException as e:
+            failed.append(f"«{name}»: {e.detail}")
+        except (KeyError, TypeError, ValueError):
+            failed.append(f"«{name}»: su configuración no es válida.")
+    return {"restored": restored, "pending_design": pending, "failed": failed}
+
+
+@app.post("/api/session/{session_id}/config")
+async def import_session_config(session_id: str, payload: SessionConfig):
+    store.record(session_id, "Importar configuración")
+    report = _restore(session_id, payload)
+    return {**_session_payload(session_id), "report": report}
+
+
+@app.get("/api/session/{session_id}/project")
+async def download_project(session_id: str):
+    config = _config(session_id)
+    designs = {i: e["design_content"] for i, e in enumerate(store.list_experiment_records(session_id)) if e["design_content"]}
+    content = projectmod.pack(config, store.get_content(session_id), designs)
+    stem = Path(store.get_filename(session_id)).stem
+    return Response(content, media_type="application/octet-stream", headers=_attachment(f"{stem}.cojoint"))
+
+
+@app.post("/api/project/open")
+async def open_project(file: UploadFile = File(...)):
+    try:
+        raw, data, design_files = projectmod.unpack(await file.read())
+        config = SessionConfig(experiments=raw["experiments"], recodes=raw.get("recodes", []))
+        filename = str(raw["source_filename"])
+    except (KeyError, TypeError):
+        raise HTTPException(400, "Este archivo no es un proyecto de Cojoint Analyzer.")
+    except ValueError as e:
+        raise HTTPException(400, str(e) if "Cojoint" in str(e) or "grande" in str(e) else "El proyecto está dañado.")
+    session_id = _open_session(filename, data)
+    names = {i: (str(config.experiments[i].get("design_filename") or "diseno.csv"), c) for i, c in design_files.items()}
+    report = _restore(session_id, config, names)
+    store.clear_history(session_id)
+    return {**_session_payload(session_id), "report": report}
+
+
+@app.post("/api/session/{session_id}/undo")
+async def undo(session_id: str, entry_id: str | None = None):
+    label = store.undo(session_id, entry_id)
+    return {**_session_payload(session_id), "undone": label}
 
 
 # ---------- Conjuntos (experimentos) ----------
@@ -214,13 +354,18 @@ async def list_experiments(session_id: str):
 @app.post("/api/experiments/{session_id}")
 async def create_experiment(session_id: str, payload: ExperimentCreate):
     _get_df_or_404(session_id)
+    store.record(session_id, f"Crear «{payload.name}»")
     experiment_id = store.create_experiment(session_id, payload.name, payload.kind, payload.sample_filter)
     return store.get_experiment_summary(session_id, experiment_id)
 
 
 @app.patch("/api/experiments/{session_id}/{experiment_id}")
 async def update_experiment(session_id: str, experiment_id: str, payload: ExperimentUpdate):
-    _get_experiment_or_404(session_id, experiment_id)
+    current = _get_experiment_or_404(session_id, experiment_id)
+    if payload.clear_sample_filter or payload.sample_filter is not None:
+        store.record(session_id, f"Cambiar la submuestra de «{current['name']}»")
+    elif payload.name is not None:
+        store.record(session_id, f"Renombrar «{current['name']}» a «{payload.name}»")
     if payload.name is not None:
         store.rename_experiment(session_id, experiment_id, payload.name)
     if payload.clear_sample_filter:
@@ -232,16 +377,225 @@ async def update_experiment(session_id: str, experiment_id: str, payload: Experi
 
 @app.post("/api/experiments/{session_id}/{experiment_id}/duplicate")
 async def duplicate_experiment(session_id: str, experiment_id: str, payload: ExperimentDuplicate):
-    _get_experiment_or_404(session_id, experiment_id)
+    current = _get_experiment_or_404(session_id, experiment_id)
+    store.record(session_id, f"Duplicar «{current['name']}»")
     new_id = store.duplicate_experiment(session_id, experiment_id, payload.name)
     return store.get_experiment_summary(session_id, new_id)
 
 
 @app.delete("/api/experiments/{session_id}/{experiment_id}")
 async def remove_experiment(session_id: str, experiment_id: str):
-    _get_experiment_or_404(session_id, experiment_id)
+    current = _get_experiment_or_404(session_id, experiment_id)
+    store.record(session_id, f"Eliminar «{current['name']}»")
     store.delete_experiment(session_id, experiment_id)
     return {"ok": True}
+
+
+# ---------- Diseño aplicado: cálculo común a los tres tipos ----------
+
+
+def _compute_long(session_id: str, experiment_id: str, config) -> pd.DataFrame:
+    """Fichero de análisis a partir de los datos actuales y la configuración."""
+    kind = store.get_experiment_kind(session_id, experiment_id)
+    df = store.get_filtered_df(session_id, experiment_id)
+    if kind == "vignette":
+        return df
+    if kind == "conjoint":
+        return reshapemod.wide_to_long(df, config)
+    return designmod.build_long_df(df, _get_design_df_or_400(session_id, experiment_id), config)
+
+
+def _issues(session_id: str, experiment_id: str, config) -> list[dict]:
+    kind = store.get_experiment_kind(session_id, experiment_id)
+    df = store.get_filtered_df(session_id, experiment_id)
+    if kind == "vignette":
+        return [{"text": t, "severity": "warning"} for t in vignettemod.validate_vignette_config(df, config)]
+    if kind == "conjoint":
+        return mappingmod.validate_config(df, config)
+    return designmod.validate_external_design_config(df, _get_design_df_or_400(session_id, experiment_id), config)
+
+
+def _summary(session_id: str, experiment_id: str, config, long_df: pd.DataFrame) -> dict:
+    kind = store.get_experiment_kind(session_id, experiment_id)
+    if kind == "vignette":
+        cols = [c for c in [config.outcome_column, *[a.column for a in config.attributes]] if c and c in long_df.columns]
+        n_valid = int(long_df[cols].dropna().shape[0]) if cols else 0
+        coverage = {}
+        for a in config.attributes:
+            if a.column in long_df.columns:
+                values = levelsmod.apply_levels(long_df[a.column], a)
+                levels = levelsmod.category_levels(values)
+                coverage[a.name] = {"n_missing": int(values.isna().sum()), "n_levels": len(levels), "levels": levels}
+        return {"n_rows": int(len(long_df)), "n_valid_rows": n_valid, "attribute_coverage": coverage}
+    summary = reshapemod.reshape_summary(long_df, config)
+    summary["unmapped_choice_values"] = mappingmod.classify_unmapped_choice_values(
+        store.get_filtered_df(session_id, experiment_id), config)
+    return summary
+
+
+def _apply(session_id: str, experiment_id: str, config) -> dict:
+    names = config.attribute_names()
+    repeated = sorted({n for n in names if names.count(n) > 1})
+    if repeated:
+        raise HTTPException(400, f"Hay dos atributos con el mismo nombre: {', '.join(repeated)}. Cambia uno de ellos.")
+    try:
+        long_df = _compute_long(session_id, experiment_id, config)
+    except HTTPException:
+        raise
+    except KeyError as e:
+        raise HTTPException(400, f"No existe la columna {e} en el archivo. Elige otra en el paso «Diseño».")
+    except Exception as e:
+        raise HTTPException(400, f"No se pudieron preparar los datos: {e}")
+    store.set_experiment_mapping(session_id, experiment_id, config, long_df)
+    return {
+        "issues": _issues(session_id, experiment_id, config),
+        "summary": _summary(session_id, experiment_id, config, long_df),
+        "attributes": [{"name": a.name, "label": a.label} for a in config.attributes],
+    }
+
+
+def _apply_and_record(session_id: str, experiment_id: str, config, label: str) -> dict:
+    name = _get_experiment_or_404(session_id, experiment_id)["name"]
+    store.record(session_id, f"{label} «{name}»")
+    try:
+        return _apply(session_id, experiment_id, config)
+    except HTTPException:
+        store.discard_last_record(session_id)
+        raise
+
+
+def _mapping_or_400(session_id: str, experiment_id: str):
+    config = store.get_experiment_mapping(session_id, experiment_id)
+    if config is None:
+        raise HTTPException(400, "Confirma primero el diseño de este experimento.")
+    return config
+
+
+@app.get("/api/experiments/{session_id}/{experiment_id}/state")
+async def experiment_state(session_id: str, experiment_id: str):
+    """Todo lo que la interfaz necesita para mostrar un experimento tal como
+    está en el servidor (al deshacer, duplicar, importar o abrir un proyecto)."""
+    out = {"experiment": _get_experiment_or_404(session_id, experiment_id), "mapping": None, "summary": None, "issues": []}
+    config = store.get_experiment_mapping(session_id, experiment_id)
+    if config is not None:
+        long_df = store.get_experiment_long_df(session_id, experiment_id)
+        out["mapping"] = config.model_dump()
+        out["summary"] = _summary(session_id, experiment_id, config, long_df)
+        out["issues"] = _issues(session_id, experiment_id, config)
+    design_df = store.get_experiment_design_df(session_id, experiment_id)
+    if design_df is not None:
+        out["design"] = {"filename": out["experiment"]["design_filename"], "n_rows": int(len(design_df)), "columns": list(design_df.columns)}
+    return out
+
+
+@app.post("/api/experiments/{session_id}/{experiment_id}/glimpse")
+async def design_glimpse(session_id: str, experiment_id: str, payload: dict = Body(...)):
+    """Cómo se ve el diseño detectado, antes de confirmarlo: una tarea real
+    con sus perfiles y los niveles de cada atributo. No guarda nada."""
+    _get_experiment_or_404(session_id, experiment_id)
+    kind = store.get_experiment_kind(session_id, experiment_id)
+    try:
+        config = _MAPPING_MODELS[kind](**payload)
+        long_df = _compute_long(session_id, experiment_id, config)
+    except (ValueError, KeyError):
+        return {"attributes": [], "examples": [], "choices": [], "n_people": 0}
+
+    if kind == "vignette":
+        values = {a.name: levelsmod.apply_levels(long_df[a.column], a) for a in config.attributes if a.column in long_df.columns}
+    else:
+        values = {a.name: long_df[a.name] for a in config.attributes}
+    attributes = []
+    for a in config.attributes:
+        if a.name not in values:
+            continue
+        counts = values[a.name].value_counts()
+        attributes.append({"name": a.name, "label": a.label, "n_missing": int(values[a.name].isna().sum()), "n": int(len(long_df)),
+                           "levels": [{"value": v, "n": int(counts[v])} for v in levelsmod.category_levels(values[a.name])]})
+
+    examples, choices = [], []
+    if kind == "vignette":
+        outcome = config.outcome_column if config.outcome_column in long_df.columns else None
+        frame = pd.DataFrame(values)
+        complete = frame.dropna().index[:20]
+        for idx in complete:
+            examples.append({"title": "", "profiles": [{"id": "", "chosen": False, "values": [str(frame.at[idx, a["name"]]) for a in attributes]}],
+                             "outcome": None if outcome is None or pd.isna(long_df.at[idx, outcome]) else levelsmod.canonical(long_df.at[idx, outcome])})
+    else:
+        answered = long_df[long_df["chosen"].notna()]
+        ok = answered.dropna(subset=list(values))
+        source = ok if len(ok) else long_df
+        for set_id in list(dict.fromkeys(source["choice_set"]))[:20]:
+            rows = long_df[long_df["choice_set"] == set_id]
+            examples.append({"title": str(rows["task"].iloc[0]), "outcome": None, "profiles": [
+                {"id": r["profile"], "chosen": bool(r["chosen"] == 1) if pd.notna(r["chosen"]) else False,
+                 "values": ["" if pd.isna(r[n]) else str(r[n]) for n in values]} for _, r in rows.iterrows()]})
+        wins = long_df[long_df["chosen"] == 1]["profile"].value_counts()
+        n_sets = int(long_df["choice_set"].nunique())
+        choices = [{"label": f"Perfil {p}", "n": int(wins.get(p, 0))} for p in config.profiles]
+        choices.append({"label": "Sin respuesta", "n": n_sets - int(wins.sum())})
+    return {"attributes": attributes, "examples": examples, "choices": choices, "n_people": int(len(store.get_filtered_df(session_id, experiment_id)))}
+
+
+@app.get("/api/experiments/{session_id}/{experiment_id}/review")
+async def review(session_id: str, experiment_id: str):
+    long_df = _get_long_df_or_400(session_id, experiment_id)
+    config = _mapping_or_400(session_id, experiment_id)
+    kind = store.get_experiment_kind(session_id, experiment_id)
+    df = store.get_filtered_df(session_id, experiment_id)
+    if kind == "vignette":
+        values = {a.name: levelsmod.apply_levels(df[a.column], a) for a in config.attributes}
+        outcome = vignettemod.coerce_scale_numeric(df[config.outcome_column]) if config.outcome_column in df.columns else None
+        items = reviewmod.review_vignette(df, values, config, outcome)
+    else:
+        columns = None
+        if kind == "conjoint":
+            columns = {a.name: [c for by in a.columns.values() for c in by.values() if c in df.columns] for a in config.attributes}
+        items = reviewmod.review_choice(df, long_df, config, columns)
+        if kind == "conjoint_design":
+            goto = {"type": "goto", "label": "Revisar el cruce", "target": "join", "attribute": None}
+            # Los avisos de no respuesta en la elección ya salen arriba.
+            join = _issues(session_id, experiment_id, config)
+            # Quien no encuentra su versión se queda sin atributos: ya lo dice
+            # el aviso del cruce, no hace falta repetirlo por cada atributo.
+            report = designmod.join_report(df, store.get_experiment_design_df(session_id, experiment_id), config)
+            lost = (report["n_unmatched"] + report["n_missing_key"]) * len(config.tasks) * len(config.profiles)
+            items = [i for i in items if not (i["id"].startswith("missing-") and i["n"] <= lost)]
+            items = reviewmod.from_issues(join, "join", goto) + items
+    codes = store.get_experiment_summary(session_id, experiment_id)["missing_codes"]
+    return {"items": items, "missing_codes": [{"columns": [c], "values": v} for c, v in codes.items()]}
+
+
+@app.post("/api/experiments/{session_id}/{experiment_id}/missing")
+async def set_missing(session_id: str, experiment_id: str, payload: MissingCodes):
+    """Cuenta unos valores como «sin respuesta» en este experimento. Los datos
+    originales no se tocan y se puede deshacer."""
+    config = _mapping_or_400(session_id, experiment_id)
+    store.record(session_id, f"Marcar sin respuesta: {', '.join(payload.values)}" if payload.values else "Recuperar valores sin respuesta")
+    store.set_missing_codes(session_id, experiment_id, payload.columns, payload.values)
+    return _apply(session_id, experiment_id, config)
+
+
+@app.get("/api/experiments/{session_id}/{experiment_id}/levels")
+async def get_levels(session_id: str, experiment_id: str):
+    config = _mapping_or_400(session_id, experiment_id)
+    plain = config.model_copy(update={"attributes": [a.model_copy(update={"level_order": [], "level_labels": {}}) for a in config.attributes]})
+    long_df = _compute_long(session_id, experiment_id, plain)
+    vignette = store.get_experiment_kind(session_id, experiment_id) == "vignette"
+    return {"attributes": [
+        {"name": a.name, "label": a.label, "levels": levelsmod.level_table(long_df[a.column if vignette else a.name], a)}
+        for a in config.attributes]}
+
+
+@app.post("/api/experiments/{session_id}/{experiment_id}/levels")
+async def set_levels(session_id: str, experiment_id: str, payload: LevelsUpdate):
+    config = _mapping_or_400(session_id, experiment_id)
+    if payload.name not in config.attribute_names():
+        raise HTTPException(404, f"No existe el atributo «{payload.name}».")
+    update = {"label": payload.label.strip() or payload.name, "level_order": payload.level_order, "level_labels": payload.level_labels}
+    new = config.model_copy(update={"attributes": [
+        a.model_copy(update=update) if a.name == payload.name else a for a in config.attributes]})
+    store.record(session_id, f"Editar los niveles de «{update['label']}»")
+    return _apply(session_id, experiment_id, new)
 
 
 # ---------- Mapeo y reestructuración (conjuntos de tipo "elección") ----------
@@ -259,19 +613,7 @@ async def suggest_mapping(session_id: str, experiment_id: str):
 async def apply_mapping(session_id: str, experiment_id: str, payload: ConjointMappingConfig):
     _get_experiment_or_404(session_id, experiment_id)
     _require_kind(session_id, experiment_id, "conjoint")
-    df = store.get_filtered_df(session_id, experiment_id)
-
-    issues = mappingmod.validate_config(df, payload)
-
-    try:
-        long_df = reshapemod.wide_to_long(df, payload)
-    except Exception as e:
-        raise HTTPException(400, f"No se pudo reestructurar el fichero: {e}")
-
-    store.set_experiment_mapping(session_id, experiment_id, payload, long_df)
-    summary = reshapemod.reshape_summary(long_df, payload)
-    summary["unmapped_choice_values"] = mappingmod.classify_unmapped_choice_values(df, payload)
-    return {"issues": issues, "summary": summary}
+    return _apply_and_record(session_id, experiment_id, payload, "Confirmar el diseño de")
 
 
 @app.get("/api/reshape/{session_id}/{experiment_id}/preview")
@@ -282,6 +624,30 @@ async def reshape_preview(session_id: str, experiment_id: str, limit: int = 50):
     return {"rows": preview.to_dict(orient="records"), "n_total": int(len(long_df))}
 
 
+def _attachment(filename: str) -> dict:
+    """Cabecera de descarga que admite tildes y otros signos en el nombre."""
+    plain = filename.encode("ascii", "ignore").decode().replace('"', "").replace("\\", "") or "archivo"
+    plain = "".join(ch for ch in plain if ch.isprintable())
+    extra = "" if plain == filename else f"; filename*=UTF-8''{quote(filename, safe='')}"
+    return {"Content-Disposition": f'attachment; filename="{plain}"{extra}'}
+
+
+def _finish_result(result: dict, config) -> dict:
+    """Añade las etiquetas visibles, las filas del gráfico y la explicación."""
+    labels = {a.name: a.label for a in config.attributes}
+    for c in result["coefficients"]:
+        c["attribute_label"] = labels.get(c["attribute"], c["attribute"])
+        if result["scale"] == "logodds":
+            c["odds_ratio"] = float(np.exp(c["estimate"]))
+    result["plot_rows"] = amcemod.to_plot_rows(result)
+    for row in result["plot_rows"]:
+        row["attribute_label"] = labels.get(row["attribute"], row["attribute"])
+        if result["scale"] == "logodds" and not row["is_baseline"]:
+            row["odds_ratio"] = float(np.exp(row["estimate"]))
+    result["explanation"] = explainmod.explain_effects(result)
+    return result
+
+
 def _download_response(df, fmt: str, filename_stem: str) -> Response:
     try:
         content, content_type = exportmod.export_dataframe(df, fmt)
@@ -290,7 +656,7 @@ def _download_response(df, fmt: str, filename_stem: str) -> Response:
     return Response(
         content=content,
         media_type=content_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename_stem}.{fmt}"'},
+        headers=_attachment(f"{filename_stem}.{fmt}"),
     )
 
 
@@ -328,8 +694,7 @@ async def estimate_amce(session_id: str, experiment_id: str, payload: AmceReques
     except ValueError as e:
         raise HTTPException(400, str(e))
 
-    result["plot_rows"] = amcemod.to_plot_rows(result)
-    return result
+    return _finish_result(result, mapping_config)
 
 
 @app.get("/api/amce/{session_id}/{experiment_id}/crosstab")
@@ -354,7 +719,8 @@ async def choice_crosstab(session_id: str, experiment_id: str):
         crosstabmod.build_crosstab(long_df, "chosen_label", "Elegido", attr.name, attr.label or attr.name)
         for attr in mapping_config.attributes
     ]
-    return {"tables": tables}
+    n_profiles = len(mapping_config.profiles)
+    return {"tables": tables, "n_profiles": n_profiles, "explanation": explainmod.explain_choice_tables(tables, n_profiles)}
 
 
 # ---------- Mapeo y estimación (conjuntos de tipo "viñeta") ----------
@@ -376,18 +742,7 @@ async def suggest_vignette(session_id: str, experiment_id: str):
 async def apply_vignette(session_id: str, experiment_id: str, payload: VignetteMappingConfig):
     _get_experiment_or_404(session_id, experiment_id)
     _require_kind(session_id, experiment_id, "vignette")
-    df = store.get_filtered_df(session_id, experiment_id)
-
-    issues = vignettemod.validate_vignette_config(df, payload)
-    store.set_experiment_mapping(session_id, experiment_id, payload, df)
-
-    n_valid = 0
-    cols = [payload.outcome_column, *[a.column for a in payload.attributes]]
-    cols = [c for c in cols if c and c in df.columns]
-    if cols:
-        n_valid = int(df[cols].dropna().shape[0])
-
-    return {"issues": issues, "summary": {"n_rows": int(df.shape[0]), "n_valid_rows": n_valid}}
+    return _apply_and_record(session_id, experiment_id, payload, "Confirmar el diseño de")
 
 
 @app.get("/api/vignette/{session_id}/{experiment_id}/preview")
@@ -432,8 +787,7 @@ async def estimate_vignette(session_id: str, experiment_id: str, payload: Vignet
     except ValueError as e:
         raise HTTPException(400, str(e))
 
-    result["plot_rows"] = amcemod.to_plot_rows(result)
-    return result
+    return _finish_result(result, restricted_config)
 
 
 @app.post("/api/vignette/{session_id}/{experiment_id}/crosstab")
@@ -453,14 +807,18 @@ async def vignette_crosstab(session_id: str, experiment_id: str, payload: Crosst
     if unknown:
         raise HTTPException(400, f"Columna no encontrada: {', '.join(unknown)}.")
 
+    group_names = {a.name: f"__grupo_{i}" for i, a in enumerate(mapping_config.attributes)}
+    grouped = df.assign(**{group_names[a.name]: levelsmod.apply_levels(df[a.column], a) for a in mapping_config.attributes})
+
     tables = []
     for outcome_col in payload.outcome_columns:
         outcome_label = labels.get(outcome_col, outcome_col)
         for attr in mapping_config.attributes:
             tables.append(
-                crosstabmod.build_crosstab(df, outcome_col, outcome_label, attr.column, attr.label or attr.name)
+                crosstabmod.build_crosstab(grouped, outcome_col, outcome_label, group_names[attr.name], attr.label or attr.name)
             )
-    return {"tables": tables}
+            tables[-1]["group_column"] = attr.column
+    return {"tables": tables, "explanation": explainmod.explain_vignette_tables(tables)}
 
 
 @app.post("/api/vignette/{session_id}/{experiment_id}/battery")
@@ -491,7 +849,7 @@ async def vignette_battery(session_id: str, experiment_id: str, payload: Battery
         df, mapping_config, payload.outcome_columns, outcome_labels, attributes, payload.baselines
     )
     for r in result["results"]:
-        r["plot_rows"] = amcemod.to_plot_rows(r)
+        _finish_result(r, mapping_config)
     return result
 
 
@@ -515,13 +873,21 @@ async def vignette_multi_response(session_id: str, experiment_id: str, payload: 
         attr = next((a for a in mapping_config.attributes if a.name == payload.group_attribute), None)
         if attr is None:
             raise HTTPException(400, f'Atributo no mapeado: "{payload.group_attribute}".')
-        group_column, group_label = attr.column, attr.label or attr.name
+        group_column, group_label = "__grupo", attr.label or attr.name
+        df = df.assign(__grupo=levelsmod.apply_levels(df[attr.column], attr))
 
     items = [{"column": it.column, "label": it.label, "selected_value": it.selected_value} for it in payload.items]
-    return crosstabmod.build_multi_response_summary(df, items, group_column, group_label)
+    result = crosstabmod.build_multi_response_summary(df, items, group_column, group_label)
+    if group_column:
+        result["group_column"] = attr.column
+    return result
 
 
 # ---------- Mapeo (conjuntos de tipo "elección con diseño externo") ----------
+
+
+def _design_values(design_df: pd.DataFrame, column: str) -> list[str]:
+    return sorted({levelsmod.canonical(v) for v in design_df[column].dropna().unique()}, key=levelsmod.natural_sort_key)
 
 
 def _get_design_df_or_400(session_id: str, experiment_id: str):
@@ -537,16 +903,9 @@ async def upload_design_file(session_id: str, experiment_id: str, file: UploadFi
     _get_experiment_or_404(session_id, experiment_id)
     _require_kind(session_id, experiment_id, "conjoint_design")
     content = await file.read()
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "El archivo supera el límite de 50 MB.")
-    try:
-        design_df, _ = read_dataset(file.filename, content)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    except Exception as e:
-        raise HTTPException(400, f"No se pudo leer el archivo: {e}")
-
-    store.set_experiment_design_df(session_id, experiment_id, design_df, file.filename)
+    design_df, _ = _read_or_400(file.filename, content)
+    store.record(session_id, f"Subir el diseño «{file.filename}»")
+    store.set_experiment_design_df(session_id, experiment_id, design_df, file.filename, content)
     task_profile = designmod.suggest_task_profile_columns(design_df)
     return {
         "filename": file.filename,
@@ -557,7 +916,7 @@ async def upload_design_file(session_id: str, experiment_id: str, file: UploadFi
 
 
 @app.get("/api/design/{session_id}/{experiment_id}/design-values")
-async def design_column_values(session_id: str, experiment_id: str, column: str, limit: int = 60):
+async def design_column_values(session_id: str, experiment_id: str, column: str, limit: int = 2000):
     """Valores distintos de una columna del fichero de diseño, y una
     sugerencia de a qué valor de esos corresponde cada valor observado en
     una columna del fichero de respuestas — para cuando el usuario marca a
@@ -567,7 +926,7 @@ async def design_column_values(session_id: str, experiment_id: str, column: str,
     design_df = _get_design_df_or_400(session_id, experiment_id)
     if column not in design_df.columns:
         raise HTTPException(404, f'La columna "{column}" no existe en el fichero de diseño.')
-    design_values = sorted(design_df[column].astype(str).unique())[:limit]
+    design_values = _design_values(design_df, column)[:limit]
 
     respondent_column = None
     value_map: dict[str, str] = {}
@@ -599,7 +958,7 @@ async def design_value_map_suggestion(session_id: str, experiment_id: str, respo
         raise HTTPException(404, f'La columna "{respondent_column}" no existe en el fichero de respuestas.')
     if design_column not in design_df.columns:
         raise HTTPException(404, f'La columna "{design_column}" no existe en el fichero de diseño.')
-    design_values = sorted(design_df[design_column].astype(str).unique())
+    design_values = _design_values(design_df, design_column)
     value_map, default_design_value = designmod.suggest_value_map(respondent_df, respondent_column, design_values)
     return {"design_values": design_values, "value_map": value_map, "default_design_value": default_design_value}
 
@@ -625,7 +984,7 @@ async def suggest_design_mapping(session_id: str, experiment_id: str, task_colum
     join_key_suggestions = []
     for design_col in join_candidates:
         resp_col = designmod.suggest_respondent_column_for(design_col, respondent_df)
-        design_values = sorted(design_df[design_col].astype(str).unique())
+        design_values = _design_values(design_df, design_col)
         value_map, default_value = ({}, None)
         if resp_col:
             value_map, default_value = designmod.suggest_value_map(respondent_df, resp_col, design_values)
@@ -652,19 +1011,7 @@ async def suggest_design_mapping(session_id: str, experiment_id: str, task_colum
 async def apply_design_mapping(session_id: str, experiment_id: str, payload: ExternalDesignMappingConfig):
     _get_experiment_or_404(session_id, experiment_id)
     _require_kind(session_id, experiment_id, "conjoint_design")
-    respondent_df = store.get_filtered_df(session_id, experiment_id)
-    design_df = _get_design_df_or_400(session_id, experiment_id)
-
-    issues = designmod.validate_external_design_config(respondent_df, design_df, payload)
-
-    try:
-        long_df = designmod.build_long_df(respondent_df, design_df, payload)
-    except Exception as e:
-        raise HTTPException(400, f"No se pudo cruzar el diseño con las respuestas: {e}")
-
-    store.set_experiment_mapping(session_id, experiment_id, payload, long_df)
-    summary = reshapemod.reshape_summary(long_df, payload)
-    return {"issues": issues, "summary": summary}
+    return _apply_and_record(session_id, experiment_id, payload, "Confirmar el diseño de")
 
 
 class _NoCacheStaticFiles(StaticFiles):

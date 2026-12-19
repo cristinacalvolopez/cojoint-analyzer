@@ -26,19 +26,31 @@ opcional y su propio mapeo, y varios conjuntos conviven en la misma sesión.
 """
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+# Columnas propias del fichero largo: un atributo con uno de estos nombres
+# las sobrescribiría, así que se renombra (la etiqueta visible no cambia).
+RESERVED_NAMES = {"respondent_id", "task", "profile", "choice_set", "chosen", "chosen_label"}
 
 
-class AttributeMapping(BaseModel):
+class LevelEdits(BaseModel):
+    """Ediciones del usuario sobre los niveles de un atributo (ver `levels.py`)."""
     name: str = Field(min_length=1)
     label: str = ""
+    level_order: list[str] = Field(default_factory=list)
+    level_labels: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def label_and_safe_name(self):
+        self.label = self.label or self.name
+        if self.name in RESERVED_NAMES:
+            self.name = f"{self.name}_atributo"
+        return self
+
+
+class AttributeMapping(LevelEdits):
     # columns[task][profile] = nombre de columna en el fichero ancho
     columns: dict[str, dict[str, str]] = Field(default_factory=dict)
-
-    @field_validator("label")
-    @classmethod
-    def default_label(cls, v: str, info):
-        return v or info.data.get("name", "")
 
 
 class ConjointMappingConfig(BaseModel):
@@ -55,15 +67,8 @@ class ConjointMappingConfig(BaseModel):
         return [a.name for a in self.attributes]
 
 
-class VignetteAttributeMapping(BaseModel):
-    name: str = Field(min_length=1)
-    label: str = ""
+class VignetteAttributeMapping(LevelEdits):
     column: str = Field(min_length=1)  # una sola columna: no hay perfil A/B que enfrentar
-
-    @field_validator("label")
-    @classmethod
-    def default_label(cls, v: str, info):
-        return v or info.data.get("name", "")
 
 
 class VignetteMappingConfig(BaseModel):
@@ -101,15 +106,8 @@ class DesignJoinKey(BaseModel):
     default_design_value: str | None = None
 
 
-class ExternalDesignAttributeMapping(BaseModel):
-    name: str = Field(min_length=1)
-    label: str = ""
+class ExternalDesignAttributeMapping(LevelEdits):
     design_column: str = Field(min_length=1)
-
-    @field_validator("label")
-    @classmethod
-    def default_label(cls, v: str, info):
-        return v or info.data.get("name", "")
 
 
 class ExternalDesignMappingConfig(BaseModel):
@@ -208,6 +206,25 @@ class ExperimentUpdate(BaseModel):
     name: str | None = None
     sample_filter: SampleFilter | None = None
     clear_sample_filter: bool = False
+
+
+class LevelsUpdate(BaseModel):
+    """Cambios del editor de niveles para un atributo ya configurado."""
+    name: str = Field(min_length=1)
+    label: str = ""
+    level_order: list[str] = Field(default_factory=list)
+    level_labels: dict[str, str] = Field(default_factory=dict)
+
+
+class MissingCodes(BaseModel):
+    """Valores que en este experimento cuentan como «sin respuesta»."""
+    columns: list[str] = Field(min_length=1)
+    values: list[str] = Field(default_factory=list)  # vacío = volver a contarlos como válidos
+
+
+class SessionConfig(BaseModel):
+    experiments: list[dict]
+    recodes: list[RecodeRequest] = Field(default_factory=list)
 
 
 class ExperimentDuplicate(BaseModel):

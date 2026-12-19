@@ -15,24 +15,39 @@ Los coeficientes de ambos métodos se devuelven en la misma forma (nivel,
 atributo, referencia, estimación, error estándar, IC 95%, p-valor) para que
 la capa de visualización no necesite distinguir el método usado.
 """
-import re
-
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 from statsmodels.discrete.conditional_models import ConditionalLogit
 
-
-def _natural_sort_key(value: str):
-    m = re.fullmatch(r"-?\d+(\.\d+)?", value)
-    if m:
-        return (0, float(value))
-    return (1, value)
+from .levels import canonical_series, category_levels
 
 
-def category_levels(series: pd.Series) -> list[str]:
-    values = series.dropna().astype(str).unique().tolist()
-    return sorted(values, key=_natural_sort_key)
+def check_redundancy(X: pd.DataFrame, meta: list[dict], within: pd.Series | None = None) -> None:
+    """Detiene la estimación si los atributos no se pueden separar.
+
+    Cuando dos atributos llevan la misma información, OLS reparte el efecto
+    entre ambos sin avisar y los dos parecen resultados válidos. Es preferible
+    no estimar y decir cuáles son. `within` comprueba la variación dentro de
+    cada conjunto de elección, que es la única que usa el logit condicional.
+    """
+    M = X.to_numpy(dtype=float)
+    M = M - (X.groupby(within.to_numpy()).transform("mean").to_numpy() if within is not None else M.mean(axis=0))
+    M = np.linalg.qr(M, mode="r")  # mismo rango, pero solo k x k: no depende del número de filas
+    _, sv, vt = np.linalg.svd(M, full_matrices=True)
+    tol = len(X) * np.finfo(float).eps * (sv.max() if sv.size else 0)
+    rank = int((sv > max(tol, 1e-9)).sum())
+    if rank == M.shape[1]:
+        return
+    involved = np.abs(vt[rank:]).max(axis=0) > 1e-6
+    names = list(dict.fromkeys(m["attribute"] for m, hit in zip(meta, involved) if hit))
+    quoted = ", ".join(f"«{n}»" for n in names)
+    if len(names) == 1:
+        raise ValueError(f"El atributo {quoted} no varía lo suficiente para estimar su efecto. Desmárcalo y vuelve a estimar.")
+    raise ValueError(
+        f"Los atributos {quoted} llevan información repetida (al conocer unos niveles se deducen otros), así que no se "
+        "puede separar el efecto de cada uno. Desmarca uno de ellos, o agrupa niveles, y vuelve a estimar."
+    )
 
 
 def build_design_matrix(
@@ -43,8 +58,8 @@ def build_design_matrix(
     baseline_map: dict[str, str] = {}
 
     for attr in attributes:
-        series = df[attr].astype(str)
-        levels = category_levels(series)
+        levels = category_levels(df[attr])
+        series = canonical_series(df[attr])
         if not levels:
             raise ValueError(f'El atributo "{attr}" no tiene valores no nulos en los datos.')
 
@@ -107,6 +122,7 @@ def run_ols_amce(long_df: pd.DataFrame, attributes: list[str], baselines: dict[s
 
     y = sub["chosen"].astype(float)
     X, meta, baseline_map = build_design_matrix(sub, attributes, baselines)
+    check_redundancy(X, meta)
     X = sm.add_constant(X, has_constant="add")
 
     try:
@@ -117,6 +133,8 @@ def run_ols_amce(long_df: pd.DataFrame, attributes: list[str], baselines: dict[s
     conf_int = model.conf_int()
     return {
         "method": "ols",
+        "scale": "probability",
+        "n_profiles": int(sub["profile"].nunique()) if "profile" in sub else None,
         "n": int(model.nobs),
         "n_respondents": int(sub["respondent_id"].nunique()),
         "n_choice_sets": int(sub["choice_set"].nunique()),
@@ -147,6 +165,8 @@ def run_clogit_amce(long_df: pd.DataFrame, attributes: list[str], baselines: dic
     y = sub["chosen"].astype(float)
     X, meta, baseline_map = build_design_matrix(sub, attributes, baselines)
 
+    check_redundancy(X, meta, within=sub["choice_set"])
+
     try:
         model = ConditionalLogit(y, X, groups=sub["choice_set"]).fit(disp=0)
     except Exception as e:
@@ -155,6 +175,7 @@ def run_clogit_amce(long_df: pd.DataFrame, attributes: list[str], baselines: dic
     conf_int = model.conf_int()
     return {
         "method": "clogit",
+        "scale": "logodds",
         "n": int(sub.shape[0]),
         "n_respondents": int(sub["respondent_id"].nunique()),
         "n_choice_sets": int(len(valid_sets)),
