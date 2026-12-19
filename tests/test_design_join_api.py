@@ -122,11 +122,12 @@ def test_suggest_mapping_finds_choice_columns_and_join_key(client):
     assert body["choice_columns"] == {"1": "TAREA_1", "2": "TAREA_2", "3": "TAREA_3"}
     assert body["choice_value_map"] == {"Opción 1": "1", "Opción 2": "2"}
 
-    # "Versión" no se detecta por nombre exacto (el fichero de respuestas usa
-    # "VERSION_VISTA"), así que no debe aparecer como candidata automática, pero
-    # sí debe poder añadirse a mano en el paso de aplicar el mapeo.
-    join_candidate_cols = {jk["design_column"] for jk in body["join_key_candidates"]}
-    assert "Versión" not in join_candidate_cols
+    # "Versión" y "VERSION_VISTA" no se llaman igual, pero comparten palabra y
+    # valores: se propone como clave, con su correspondencia.
+    keys = {jk["design_column"]: jk for jk in body["join_key_candidates"]}
+    assert set(keys) == {"Versión"}
+    assert keys["Versión"]["respondent_column"] == "VERSION_VISTA"
+    assert keys["Versión"]["value_map"]["Versión 3"] == "3"
 
 
 def test_design_values_endpoint_suggests_value_map_for_manually_added_join_key(client):

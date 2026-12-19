@@ -1,6 +1,6 @@
 // Paso «Diseño»: enseña lo detectado con un ejemplo real y deja corregirlo.
 import { art } from "./art.js";
-import { $, $$, api, esc, int, openDialog, plural, shown, toast } from "./util.js";
+import { $, $$, api, esc, fmt, int, noticeHtml, openDialog, plural, shown, toast } from "./util.js";
 import { S, active, base, columnOptions, hydrate, optionList, refresh, render, setStep } from "./app.js";
 
 const ID_NAMES = ["id", "id_encuesta", "caseid", "case_id", "respondent", "respondent_id", "folio", "idnum", "uuid"];
@@ -39,12 +39,12 @@ let glimpseTurn = 0;
 async function loadGlimpse(x) {
   const turn = ++glimpseTurn;
   const g = x.draft.attributes.length && (x.info.kind === "vignette" || x.draft.tasks.length)
-    ? await api("POST", `${base(x)}/glimpse`, x.draft) : { attributes: [], examples: [], choices: [], n_people: 0 };
+    ? await api("POST", `${base(x)}/glimpse`, x.draft) : { attributes: [], examples: [], choices: [], n_people: 0, notices: [], weight: null };
   if (turn !== glimpseTurn) return;
   x.glimpse = g;
   x.example = 0;
 }
-async function changed(x) {
+export async function changed(x) {
   x.dirty = true;
   await loadGlimpse(x);
   render();
@@ -116,6 +116,19 @@ function idFold(x) {
     <label class="field"><span>Columna</span><select data-chg="draft" data-key="respondent_id">${columnOptions(d.respondent_id, "Usar el número de fila")}</select></label>`, x);
 }
 
+// Nombres habituales de una variable de peso, en cualquier parte del nombre.
+const WEIGHT_NAME = /(^|[^a-z])(peso|pesos|pond|ponderaci[oó]n|ponderador|weight|weights|wgt|wt|factor_?exp\w*)([^a-z]|$)/i;
+function weightFold(x) {
+  const chosen = x.draft.weight_column, w = x.glimpse.weight;
+  const ideas = S.columns.filter((c) => c.name !== chosen && (WEIGHT_NAME.test(c.name) || WEIGHT_NAME.test(c.label))).slice(0, 5);
+  return fold("weight", "Peso", chosen ? esc(S.label(chosen)) : "sin ponderar", `
+    <p class="muted">Si la muestra se ponderó (por edad, sexo, región…), elige la columna con el peso de cada persona. Se aplica a los efectos y a los descriptivos.</p>
+    ${!chosen && ideas.length ? `<div class="chips" style="margin-bottom:12px">${ideas.map((c) => `<button type="button" class="chip" data-act="use-weight" data-v="${esc(c.name)}">Usar ${esc(S.label(c.name))}</button>`).join("")}</div>` : ""}
+    <div class="row"><label class="field"><span>Columna</span><select data-chg="draft" data-key="weight_column">${columnOptions(chosen, "Sin ponderar")}</select></label>
+      <label class="btn">Traerlo de otro archivo<input class="sr" type="file" data-chg="other-file" data-for="weight" accept=".xlsx,.xls,.csv,.dta,.sav"></label></div>
+    ${w ? `<p class="muted" style="margin-top:10px">De ${fmt(w.min, 2)} a ${fmt(w.max, 2)}, media ${fmt(w.mean, 2)}.${w.n_missing ? ` ${plural(w.n_missing, "fila no tiene peso y queda", "filas no tienen peso y quedan")} fuera.` : ""}</p>` : ""}`, x);
+}
+
 function sampleFold(x) {
   const f = x.filter ?? { column: x.info.sample_filter?.column || "", values: x.info.sample_filter?.values || [] };
   const values = f.column ? S.values[f.column] : null;
@@ -163,7 +176,7 @@ function conjointFolds(x) {
     + fold("attributes", "Columnas de cada atributo", `${filled} de ${total} elegidas`, `
       <p class="muted">Qué columna guarda cada atributo en cada tarea y perfil. Las que faltan tienen el borde naranja.</p>${grid}
       <div class="actions"><button type="button" class="btn" data-act="add-attr">Añadir atributo</button></div>`, x)
-    + choiceFold(x) + idFold(x) + sampleFold(x)
+    + choiceFold(x) + idFold(x) + weightFold(x) + sampleFold(x)
     + (x.extra.unused.length ? fold("unused", "Columnas sin usar", String(x.extra.unused.length), `<p class="muted">No parecen parte del experimento. Puedes ignorarlas.</p><div class="chips">${x.extra.unused.slice(0, 200).map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>`, x) : "");
 }
 
@@ -208,7 +221,7 @@ function joinFold(x) {
   }).join("");
   return fold("join", "Atributos y clave de cruce", `${plural(d.attributes.length, "atributo", "atributos")}, ${plural(d.join_keys.length, "clave", "claves")}`, `
     <p class="muted">La <strong>clave de cruce</strong> es la columna que está en los dos archivos y dice qué versión vio cada persona. El resto suelen ser atributos.</p>
-    <table class="grid-table" style="max-width:560px"><thead><tr><th>Columna del diseño</th><th>Qué es</th></tr></thead><tbody>${rest.map((c) => `<tr><td>${esc(c)}</td><td><select data-chg="role" data-v="${esc(c)}" aria-label="Qué es ${esc(c)}">${optionList([["attr", "Atributo del perfil"], ["join", "Clave de cruce"], ["off", "No usar"]], roleOf(c))}</select></td></tr>`).join("")}</tbody></table>${tables}`, x);
+    <div class="scroll"><table class="grid-table" style="max-width:560px"><thead><tr><th>Columna del diseño</th><th>Qué es</th></tr></thead><tbody>${rest.map((c) => `<tr><td>${esc(c)}</td><td><select data-chg="role" data-v="${esc(c)}" aria-label="Qué es ${esc(c)}">${optionList([["attr", "Atributo del perfil"], ["join", "Clave de cruce"], ["off", "No usar"]], roleOf(c))}</select></td></tr>`).join("")}</tbody></table></div>${tables}`, x);
 }
 
 // ---------- Página ----------
@@ -219,13 +232,14 @@ export function designPage(x) {
   if (x.info.kind === "conjoint") {
     body = foundCard(x) + attributesCard(x) + `<h2 class="group-title">Corregir</h2>` + conjointFolds(x);
   } else if (x.info.kind === "vignette") {
-    body = vignetteCards(x) + foundCard(x) + attributesCard(x) + `<h2 class="group-title">Más opciones</h2>` + idFold(x) + sampleFold(x);
+    body = vignetteCards(x) + foundCard(x) + attributesCard(x) + `<h2 class="group-title">Más opciones</h2>` + idFold(x) + weightFold(x) + sampleFold(x);
   } else {
     body = externalCards(x);
-    if (x.draft.tasks.length) body += foundCard(x) + attributesCard(x) + `<h2 class="group-title">Corregir</h2>` + joinFold(x) + choiceFold(x) + idFold(x) + sampleFold(x);
+    if (x.draft.tasks.length) body += foundCard(x) + attributesCard(x) + `<h2 class="group-title">Corregir</h2>` + joinFold(x) + choiceFold(x) + idFold(x) + weightFold(x) + sampleFold(x);
   }
   const stale = x.summary && x.dirty ? `<div class="notice notice--info"><span class="notice__icon">i</span><div><strong>Has cambiado el diseño</strong><p>Confírmalo para actualizar los resultados.</p></div><div class="notice__side"><button type="button" class="btn btn--sm btn--main" data-act="apply-design">Confirmar cambios</button></div></div>` : "";
-  return `<div class="page-head"><div><h1>Diseño</h1><p class="muted">${esc(x.info.name)} · ${kind}</p></div></div>${stale}${body}`;
+  const notices = (x.glimpse.notices || []).map((it) => noticeHtml(it)).join("");
+  return `<div class="page-head"><div><h1>Diseño</h1><p class="muted">${esc(x.info.name)} · ${kind}</p></div></div>${stale}${notices}${body}`;
 }
 
 export async function enterDesign(x) {
@@ -309,6 +323,7 @@ export const designActs = {
   "name-task": (x) => askName(x, "Añadir tarea", "Nombre de la tarea (por ejemplo, 1)", x.draft.tasks),
   "name-profile": (x) => askName(x, "Añadir perfil", "Nombre del perfil (por ejemplo, C)", x.draft.profiles),
   "add-vattr": (x, el) => addVignetteAttribute(x, el.dataset.v),
+  "use-weight": (x, el) => { x.draft.weight_column = el.dataset.v; return changed(x); },
   "apply-filter": async (x) => {
     const column = $('[data-chg="filter-column"]').value;
     const values = $$("[data-filter-value]:checked").map((c) => c.value);

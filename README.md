@@ -25,14 +25,18 @@ que maneja esos formatos lo exige.
 Un solo menú lateral, con los pasos en orden:
 
 1. **Datos**: las variables del fichero. Permite crear una variable de dos
-   categorías a partir de una escala.
+   categorías a partir de una escala, y traer variables de otro archivo (por
+   ejemplo, el peso).
 2. **Diseño**: se elige el tipo de experimento con dos preguntas y la
    aplicación enseña lo que ha encontrado (tareas, perfiles, atributos y una
-   tarea real tal como la vio una persona). Se confirma, o se corrige.
+   tarea real tal como la vio una persona). Se confirma, o se corrige. Aquí
+   se elige también la columna de peso, si la muestra está ponderada.
 3. **Comprobar**: avisos con el número de casos y un botón para arreglarlos
    (identificadores repetidos, tareas sin respuesta, códigos tipo 99, niveles
    con pocos casos, versiones sin pareja en el diseño). Aquí se cambian
-   también los nombres, el orden y la agrupación de los niveles.
+   también los nombres, el orden y la agrupación de los niveles, a mano,
+   pegando las etiquetas o con un libro de códigos. Una edad o un precio se
+   pueden tratar como número.
 4. **Resultados**: *Descriptivos* (porcentajes y medias) y *Efectos* (AMCE).
    «Sobre tus datos» explica cada resultado con sus propios números.
 
@@ -67,7 +71,14 @@ y módulos de JavaScript nativos, sin framework.
 Además, usados por todos los tipos de experimento:
 
 - `app/levels.py`: nombre, orden y agrupación de los niveles. También iguala
-  las formas de un mismo código (`1`, `1.0`, `"1"`) antes de comparar.
+  las formas de un mismo código (`1`, `1.0`, `"1"`) antes de comparar, y lee
+  el número de los atributos continuos (`30 años` → 30; `18-24` no es un número).
+- `app/weights.py`: comprueba el peso muestral. Un texto o un número negativo
+  detienen el cálculo.
+- `app/codebook.py`: lee un libro de códigos (Excel o CSV) y propone a qué
+  atributo corresponde cada lista.
+- `app/merge.py`: trae variables de otro archivo, como el peso, emparejando a
+  cada persona por su identificador.
 - `app/review.py`: los avisos del paso «Comprobar».
 - `app/explain.py`: los textos de «Sobre tus datos».
 - `app/project.py`: guardar y abrir proyectos.
@@ -129,13 +140,23 @@ incluye las respuestas, y se aplica tras volver a subir el mismo fichero.
      errores estándar *cluster-robust* agrupados por entrevistado
      (`cov_type="cluster"`), el estimador estándar del AMCE (Hainmueller,
      Hopkins & Yamamoto, 2014).
-   - `clogit`: logit condicional (`statsmodels.discrete.conditional_models.ConditionalLogit`)
-     dentro de cada conjunto de elección, explotando directamente el
-     diseño de elección forzada. Sus coeficientes son log-odds, no AMCE: la
+   - `clogit`: logit condicional dentro de cada conjunto de elección,
+     explotando directamente el diseño de elección forzada, con errores
+     agrupados por entrevistado. Se estima por Newton (`fit_conditional_logit`)
+     y se comprueba que ha convergido; si algún nivel se elige siempre o nunca,
+     no hay solución y se dice. Sus coeficientes son log-odds, no AMCE: la
      interfaz los rotula así y añade la razón de odds (OR).
 
    Si dos atributos llevan la misma información, la estimación se detiene y
    los nombra, en vez de repartir el efecto entre ellos (`check_redundancy`).
+
+   **Peso.** Con `weight_column`, los dos métodos y los descriptivos van
+   ponderados. Los números de casos siguen siendo personas reales, y se informa
+   de la muestra efectiva (Kish).
+
+   **Atributos continuos.** Con `continuous`, un atributo numérico (edad,
+   precio…) da un solo efecto por cada `unit` más, en vez de uno por nivel. Si
+   los datos traen códigos, el número se lee de la etiqueta del nivel.
 
    El resultado se sirve ya listo para graficar (`plot_rows`, con la
    categoría de referencia incluida en `estimate = 0`) y la tabla de
@@ -170,6 +191,10 @@ es una observación completa.
    coeficiente es también un AMCE, en puntos de la escala del resultado. Si el
    identificador se repite (varias viñetas por persona), los errores se
    agrupan por persona (`cov_type="cluster"`).
+
+   Una pregunta con dos respuestas de texto se estima como porcentaje. Con más
+   respuestas, solo si el fichero trae su orden y el usuario confirma que vale
+   para puntuarlas (`ordinal_outcomes`); si no, queda en los descriptivos.
 3. **Descriptivos** (`app/crosstab.py`):
    para cuando no hay una única variable dependiente y lo que interesa es
    comparar varias preguntas a la vez por el atributo que le tocó a cada
@@ -216,9 +241,13 @@ fichero largo con la misma forma que `reshape.wide_to_long()`, así que
    con decenas de columnas numeradas) y su traducción a perfil
    (`infer_choice_value_map`, reutilizado de `mapping.py`).
 4. **Claves de cruce vs. atributos** (`suggest_join_key_columns`): de las
-   columnas del diseño que no son tarea ni perfil, las que coinciden de
-   nombre con una columna del fichero de respuestas se proponen como clave
-   de cruce (típicamente la versión); el resto, como atributo del AMCE.
+   columnas del diseño que no son tarea ni perfil, se proponen como clave de
+   cruce (típicamente la versión) las que tienen equivalente en las respuestas,
+   por nombre o por nombre parecido y valores («Versión» y `VERSION_VISTA`), y
+   aquellas sin las que el diseño tendría filas contradictorias. Se comprueba
+   que se repartan como una versión: la edad del perfil y la del entrevistado
+   pueden llamarse igual. El resto son atributos. Si al confirmar falta una
+   clave, no se sigue y se dice cuál.
    Para cada clave de cruce, `suggest_value_map` propone a qué valor del
    diseño corresponde cada valor observado en las respuestas (coincidencia
    exacta → número final coincidente, p. ej. "Versión 19" → "19") y, si

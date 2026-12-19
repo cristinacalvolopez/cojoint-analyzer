@@ -59,6 +59,7 @@ def create_session(df: pd.DataFrame, filename: str, labels: dict[str, str] | Non
         "last_used": time.time(),
         "labels": dict(labels or {}),
         "recodes": [],
+        "added_columns": [],  # variables traídas de otro archivo
         "experiments": {},
         "history": [],
     }
@@ -93,6 +94,7 @@ def record(session_id: str, label: str) -> None:
         "df": session["df"],
         "labels": dict(session["labels"]),
         "recodes": list(session["recodes"]),
+        "added_columns": list(session["added_columns"]),
         "experiments": {eid: dict(e) for eid, e in session["experiments"].items()},
     }
     session["history"].append({"id": uuid.uuid4().hex[:8], "label": label, "time": time.time(), "snapshot": snapshot})
@@ -148,6 +150,15 @@ def add_derived_column(session_id: str, name: str, series: pd.Series, label: str
     session["labels"] = {**session["labels"], name: label or name}
     if recipe:
         session["recodes"] = [*session["recodes"], recipe]
+
+
+def get_added_columns(session_id: str) -> list[dict]:
+    return _get_record(session_id)["added_columns"]
+
+
+def remember_added_column(session_id: str, spec: dict) -> None:
+    session = _get_record(session_id)
+    session["added_columns"] = [*session["added_columns"], spec]
 
 
 # ---------- Conjuntos (experimentos) ----------

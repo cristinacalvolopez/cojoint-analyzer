@@ -13,6 +13,25 @@ from .mapping import classify_unmapped_choice_values, looks_like_missing_value
 
 SUSPICIOUS_CODES = {77, 88, 97, 98, 99, 777, 888, 997, 998, 999, 9998, 9999, -1, -8, -9, -88, -98, -99, -999}
 RARE_LEVEL_N = 30
+MANY_LEVELS = 8
+
+
+def _is_number(value) -> bool:
+    return bool(re.fullmatch(r"-?\d+([.,]\d+)?", canonical(value)))
+
+
+def review_weight(weights: pd.Series, column: str, label: str) -> dict:
+    """Estado del peso muestral (las personas sin peso quedan fuera)."""
+    lost = int((~(weights > 0)).sum())
+    used = weights[weights > 0]
+    ratio = float(used.max() / used.mean())
+    if lost:
+        return _issue("weight", "warning", f"Hay personas sin peso en «{label}»", "Con el peso vacío o a cero no entran en el análisis.",
+                      "Comprueba que has elegido la columna correcta.", lost, "filas", _goto("Cambiar el peso", "weight"))
+    if ratio > 10:
+        return _issue("weight", "info", "Hay pesos muy grandes", f"El mayor es {ratio:.0f} veces la media: unas pocas personas influyen mucho en el resultado.",
+                      "Compara los resultados con y sin peso.", action=_goto("Cambiar el peso", "weight"))
+    return _issue("weight", "ok", f"Resultados ponderados con «{label}»")
 
 
 def _n(value: int) -> str:
@@ -63,6 +82,14 @@ def _level_checks(values_by_attr: dict, config, out: list[dict], columns_by_attr
                 f"Valores: {', '.join(codes)}. Ahora cuentan como un nivel más del atributo.",
                 "Si son falta de respuesta, quítalos del análisis. Si son niveles reales, déjalos.", n, "casos", action))
         counts = series.value_counts()
+        if attr.continuous:
+            counts = counts.iloc[:0]
+        elif len(counts) >= MANY_LEVELS and all(_is_number(v) for v in counts.index):
+            out.append(_issue(
+                f"numeric-{attr.name}", "info", f"«{attr.label}» tiene {len(counts)} valores numéricos",
+                "Ahora se calcula un efecto para cada uno.",
+                "Si es una cantidad (una edad, un precio…), puedes tratarla como número y obtener un solo efecto.", None, "",
+                _goto("Tratar como número", "levels", attr.name)))
         rare = counts[(counts > 0) & (counts < RARE_LEVEL_N)]
         if len(rare):
             out.append(_issue(
@@ -74,9 +101,10 @@ def _level_checks(values_by_attr: dict, config, out: list[dict], columns_by_attr
         if missing:
             out.append(_issue(
                 f"missing-{attr.name}", "warning" if missing > len(series) * 0.05 else "info",
-                f"«{attr.label}» tiene casos sin dato", "Esas filas no entran en el análisis.",
+                f"«{attr.label}» tiene casos sin dato", "Esas filas no entran en el análisis."
+                + (" Se está tratando como número: un texto que no lo sea también cuenta como sin dato." if attr.continuous else ""),
                 "Si son muchas, revisa que sus columnas estén bien elegidas.", missing, "filas",
-                _goto("Revisar las columnas", "attributes", attr.name)))
+                _goto("Revisar los valores", "levels", attr.name) if attr.continuous else _goto("Revisar las columnas", "attributes", attr.name)))
 
 
 def review_choice(df: pd.DataFrame, long_df: pd.DataFrame, config, columns_by_attr: dict | None = None) -> list[dict]:

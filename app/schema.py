@@ -30,7 +30,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Columnas propias del fichero largo: un atributo con uno de estos nombres
 # las sobrescribiría, así que se renombra (la etiqueta visible no cambia).
-RESERVED_NAMES = {"respondent_id", "task", "profile", "choice_set", "chosen", "chosen_label"}
+RESERVED_NAMES = {"respondent_id", "task", "profile", "choice_set", "chosen", "chosen_label", "weight"}
 
 
 class LevelEdits(BaseModel):
@@ -39,6 +39,10 @@ class LevelEdits(BaseModel):
     label: str = ""
     level_order: list[str] = Field(default_factory=list)
     level_labels: dict[str, str] = Field(default_factory=dict)
+    # Atributo numérico (edad, precio…): entra como una recta en vez de con un
+    # efecto por nivel. `unit` es el salto que se informa («por cada 10»).
+    continuous: bool = False
+    unit: float = Field(default=1, gt=0)
 
     @model_validator(mode="after")
     def label_and_safe_name(self):
@@ -55,6 +59,7 @@ class AttributeMapping(LevelEdits):
 
 class ConjointMappingConfig(BaseModel):
     respondent_id: str | None = None  # columna identificadora; None = índice de fila
+    weight_column: str | None = None  # peso muestral de cada persona
     tasks: list[str] = Field(min_length=1)
     profiles: list[str] = Field(min_length=2)
     attributes: list[AttributeMapping] = Field(min_length=1)
@@ -78,8 +83,12 @@ class VignetteMappingConfig(BaseModel):
     # detrás). Si no se mapea aquí, el paso "3 · Estimación" no tiene nada
     # que estimar y hay que usar "Estimar batería" en "Tablas comparativas".
     respondent_id: str | None = None
+    weight_column: str | None = None
     outcome_column: str | None = None
     outcome_label: str = ""
+    # Preguntas con respuesta de texto que el usuario ha confirmado que tienen
+    # orden: se puntúan 1, 2, 3… según ese orden.
+    ordinal_outcomes: list[str] = Field(default_factory=list)
     attributes: list[VignetteAttributeMapping] = Field(min_length=1)
 
     @field_validator("outcome_column")
@@ -112,6 +121,7 @@ class ExternalDesignAttributeMapping(LevelEdits):
 
 class ExternalDesignMappingConfig(BaseModel):
     respondent_id: str | None = None
+    weight_column: str | None = None
     tasks: list[str] = Field(min_length=1)
     profiles: list[str] = Field(min_length=2)
     design_task_column: str = Field(min_length=1)
@@ -214,6 +224,29 @@ class LevelsUpdate(BaseModel):
     label: str = ""
     level_order: list[str] = Field(default_factory=list)
     level_labels: dict[str, str] = Field(default_factory=dict)
+    continuous: bool = False
+    unit: float = Field(default=1, gt=0)
+
+
+class CodebookApply(BaseModel):
+    """Etiquetas leídas de un libro de códigos: {atributo: {código: etiqueta}}."""
+    labels: dict[str, dict[str, str]] = Field(min_length=1)
+    names: dict[str, str] = Field(default_factory=dict)  # {atributo: nombre visible}
+
+
+class OrdinalOutcome(BaseModel):
+    """El usuario confirma que las respuestas de texto de `column` tienen orden."""
+    column: str = Field(min_length=1)
+    ordinal: bool = True
+
+
+class AddedColumn(BaseModel):
+    """Variable traída de otro archivo (p. ej. un peso), con el valor de cada
+    persona. Solo se guarda dentro del proyecto: son datos."""
+    key_column: str
+    new_column: str = Field(min_length=1)
+    label: str = ""
+    values: dict[str, float | str | None]
 
 
 class MissingCodes(BaseModel):
@@ -225,6 +258,7 @@ class MissingCodes(BaseModel):
 class SessionConfig(BaseModel):
     experiments: list[dict]
     recodes: list[RecodeRequest] = Field(default_factory=list)
+    added_columns: list[AddedColumn] = Field(default_factory=list)
 
 
 class ExperimentDuplicate(BaseModel):
