@@ -307,6 +307,7 @@ cojoint-analyzer/
 │   ├── levels.py          # nombre, orden y agrupación de niveles
 │   ├── review.py          # avisos del paso «Comprobar»
 │   ├── explain.py         # textos de «Sobre tus datos»
+│   ├── samples.py         # ejemplos inventados que se abren desde la portada
 │   ├── project.py         # guardar y abrir proyectos .cojoint
 │   └── store.py           # sesiones en memoria, experimentos e historial
 ├── static/
@@ -332,10 +333,15 @@ cojoint-analyzer/
 │   ├── test_design_join_api.py
 │   ├── test_crosstab.py
 │   ├── test_crosstab_api.py
+│   ├── test_ejemplos.py   # los datos de ejemplo
 │   ├── test_fiabilidad.py # niveles, cruce, revisión, historial y proyectos
 │   └── test_api.py        # integración: varios experimentos por sesión, filtro, viñeta, descargas
 ├── sample_data/
-│   └── generate_sample.py # genera un CSV ancho de ejemplo (300 x 8 tareas x 2 perfiles)
+│   ├── generate_samples.py # crea los datos de ejemplo, todos inventados
+│   ├── eleccion_cafe.csv   # elección, con los atributos en el mismo archivo
+│   ├── vineta_anuncio.csv  # viñeta
+│   ├── eleccion_tren_respuestas.csv # elección con diseño externo: respuestas
+│   └── eleccion_tren_diseno.csv     # … y su diseño
 ├── launcher.py             # arranque para la app de macOS (servidor + abrir navegador)
 ├── CojointAnalyzer.spec    # receta de PyInstaller para generar el .app
 ├── requirements.txt
@@ -352,15 +358,22 @@ python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# (opcional) genera un dataset de ejemplo con la forma habitual de un conjoint
-python sample_data/generate_sample.py
-
 uvicorn app.main:app --reload
 ```
 
-Abre [http://localhost:8000](http://localhost:8000) y sube
-`sample_data/conjoint_sample_wide.csv` (o tu `.dta`/`.sav`/`.xlsx` real)
-para probar el flujo completo.
+Abre [http://localhost:8000](http://localhost:8000) y sube tu archivo.
+
+### Datos de ejemplo
+
+Hay un ejemplo por tipo de experimento. Los datos son inventados y los crea
+`sample_data/generate_samples.py`. Desde la portada se abren ya configurados;
+también puedes subir los archivos a mano para practicar el proceso completo.
+
+| Tipo | Tema | Archivos en `sample_data/` |
+|---|---|---|
+| Elección | Escoger entre dos cafés | `eleccion_cafe.csv` |
+| Viñeta | Valorar un anuncio de zapatillas | `vineta_anuncio.csv` |
+| Elección con diseño externo | Escoger entre dos viajes en tren | `eleccion_tren_respuestas.csv` y `eleccion_tren_diseno.csv` |
 
 ### Tests
 

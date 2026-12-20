@@ -224,6 +224,9 @@ textarea { font: inherit; font-size: 14px; width: 100%; padding: 8px 10px; borde
 .drop:hover, .drop.is-over, .drop:focus-within { border-color: var(--series-1); }
 .drop svg { width: 72px; height: 54px; flex-shrink: 0; }
 .drop strong { display: block; font-size: 16px; }
+.samples { margin-top: 26px; }
+.samples h2 { margin-bottom: 2px; }
+.samples .row { margin-top: 10px; }
 .home__kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 20px; margin-top: 44px; }
 .home__kinds svg { width: 100%; height: 130px; }
 .home__kinds h3 { margin: 10px 0 4px; }

@@ -60,11 +60,13 @@ export async function setStep(step) {
 }
 
 // ---------- Páginas generales ----------
+const SAMPLES = [["conjoint", "Elección: un café"], ["vignette", "Viñeta: un anuncio"], ["conjoint_design", "Elección con el diseño en otro archivo: un viaje"]];
 function homePage() {
   return `<div class="home"><h1>¿Qué hace que se elija un perfil u otro?</h1>
     <p>Sube los datos de tu experimento. La aplicación reconoce el diseño, comprueba los datos y calcula los efectos.</p>
     <label class="drop" data-drop="data">${art.file}<span><strong>Elige tu archivo o arrástralo aquí</strong><span class="muted">Excel, CSV, SPSS o Stata, hasta 50 MB. No sale de tu ordenador.</span></span><input class="sr" type="file" data-chg="data-file" accept=".xlsx,.xls,.csv,.dta,.sav"></label>
     <p class="muted" style="margin-top:14px">¿Ya tenías algo empezado? <label class="link">Abrir un proyecto guardado<input class="sr" type="file" data-chg="project-file" accept=".cojoint"></label></p>
+    <div class="samples"><h2>¿Quieres probar antes?</h2><p class="muted">Abre un ejemplo ya preparado. Los datos son inventados.</p><div class="row">${SAMPLES.map(([kind, title]) => `<button type="button" class="btn" data-act="sample" data-v="${kind}">${title}</button>`).join("")}</div></div>
     <p id="homeStatus" class="muted" role="status"></p>
     <div class="home__kinds"><div>${art.choice}<h3>Elección entre perfiles</h3><p class="muted">Cada persona compara perfiles y elige uno. También se llama conjoint.</p></div>
       <div>${art.vignette}<h3>Viñeta</h3><p class="muted">Cada persona ve un solo texto, foto o perfil y lo valora.</p></div>
@@ -341,6 +343,10 @@ const acts = {
     await refresh();
     if (S.active === t.info.id) { S.active = S.order[0] || null; await setStep(S.active ? "design" : "new"); } else render();
     toast(`«${t.info.name}» eliminado.`, undoLast());
+  },
+  sample: async (_x, el) => {
+    await loadSession(await api("POST", `/api/sample/${el.dataset.v}`));
+    await setStep("design");
   },
   recode: recodeDialog,
   help: () => openHelp({ data: 1, new: 0, design: 2, check: 3, results: 4 }[S.sid ? S.step : "new"]),

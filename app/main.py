@@ -47,6 +47,7 @@ from .schema import (
     VignetteEstimateRequest,
     VignetteMappingConfig,
 )
+from .samples import SAMPLES
 from .weights import read_weights
 
 if getattr(sys, "frozen", False):
@@ -54,6 +55,7 @@ if getattr(sys, "frozen", False):
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
+SAMPLES_DIR = BASE_DIR / "sample_data"
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 
 app = FastAPI(title="Cojoint Analyzer")
@@ -401,6 +403,21 @@ async def open_project(file: UploadFile = File(...)):
     report = _restore(session_id, config, names)
     store.clear_history(session_id)
     return {**_session_payload(session_id), "report": report}
+
+
+@app.post("/api/sample/{kind}")
+async def open_sample(kind: str):
+    """Abre los datos inventados de un tipo de experimento, ya configurados."""
+    sample = SAMPLES.get(kind)
+    if sample is None:
+        raise HTTPException(404, "No hay datos de ejemplo de ese tipo.")
+    session_id = _open_session(sample["file"], (SAMPLES_DIR / sample["file"]).read_bytes())
+    design = sample.get("design")
+    designs = {0: (design, (SAMPLES_DIR / design).read_bytes())} if design else None
+    spec = {"name": sample["name"], "kind": kind, "mapping": sample["mapping"]}
+    _restore(session_id, SessionConfig(experiments=[spec]), designs)
+    store.clear_history(session_id)
+    return _session_payload(session_id)
 
 
 @app.post("/api/session/{session_id}/undo")

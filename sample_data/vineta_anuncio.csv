@@ -1,0 +1,601 @@
+﻿id,edad,zona,peso,mensaje,imagen,envio,interes,claridad,compraria
+P001,69,Norte,1.183,Descuento,Producto en uso,Gratis,6,6,No
+P002,34,Centro,0.633,Comodidad,Solo el producto,Gratis,8,6,No
+P003,24,Norte,0.626,Comodidad,Producto en uso,Gratis,4,7,Sí
+P004,36,Centro,0.922,Comodidad,Solo el producto,De pago,0,10,Sí
+P005,43,Sur,1.555,Comodidad,Solo el producto,Gratis,6,8,Sí
+P006,68,Sur,0.731,Duración,Solo el producto,De pago,6,9,No
+P007,45,Sur,0.779,Comodidad,Solo el producto,De pago,5,7,Sí
+P008,23,Centro,1.62,Duración,Producto en uso,Gratis,10,8,No
+P009,38,Centro,0.567,Comodidad,Solo el producto,Gratis,7,4,Sí
+P010,55,Sur,1.214,Duración,Solo el producto,De pago,4,7,No
+P011,68,Sur,1.158,Descuento,Solo el producto,Gratis,6,4,Sí
+P012,63,Sur,0.94,Descuento,Solo el producto,De pago,7,9,No
+P013,79,Centro,1.058,Descuento,Producto en uso,De pago,6,8,Sí
+P014,29,Centro,2.196,Comodidad,Producto en uso,De pago,5,8,No
+P015,72,Norte,0.713,Duración,Producto en uso,Gratis,3,7,No
+P016,21,Centro,0.91,Comodidad,Producto en uso,De pago,4,6,No
+P017,52,Centro,0.931,Descuento,Producto en uso,De pago,3,6,No
+P018,35,Centro,0.813,Duración,Producto en uso,Gratis,7,7,No
+P019,30,Norte,0.669,Comodidad,Solo el producto,Gratis,6,9,Sí
+P020,58,Norte,1.613,Comodidad,Producto en uso,Gratis,7,8,Sí
+P021,36,Sur,1.068,Descuento,Producto en uso,Gratis,10,6,Sí
+P022,52,Centro,0.59,Descuento,Solo el producto,Gratis,6,6,Sí
+P023,34,Centro,0.81,Descuento,Producto en uso,Gratis,10,6,No
+P024,27,Sur,1.129,Descuento,Solo el producto,Gratis,4,7,No
+P025,64,Sur,1.129,Comodidad,Producto en uso,De pago,5,6,Sí
+P026,44,Centro,0.649,Duración,Producto en uso,Gratis,8,6,Sí
+P027,60,Sur,0.973,Duración,Producto en uso,Gratis,10,7,No
+P028,59,Centro,1.081,Comodidad,Solo el producto,Gratis,3,4,Sí
+P029,76,Sur,1.125,Comodidad,Solo el producto,Gratis,5,9,Sí
+P030,44,Centro,1.126,Comodidad,Solo el producto,Gratis,6,7,Sí
+P031,31,Norte,0.579,Descuento,Solo el producto,Gratis,6,9,Sí
+P032,57,Sur,1.74,Descuento,Solo el producto,De pago,3,7,Sí
+P033,75,Sur,1.065,Comodidad,Solo el producto,De pago,1,6,No
+P034,77,Sur,1.719,Comodidad,Solo el producto,De pago,2,7,No
+P035,71,Centro,2.361,Descuento,Producto en uso,De pago,6,7,No
+P036,60,Norte,0.953,Duración,Producto en uso,De pago,3,5,No
+P037,41,Centro,0.691,Descuento,Solo el producto,De pago,8,6,No
+P038,42,Sur,1.296,Duración,Solo el producto,Gratis,8,10,No
+P039,20,Norte,0.947,Comodidad,Solo el producto,De pago,1,8,Sí
+P040,29,Sur,0.873,Comodidad,Producto en uso,Gratis,5,6,No
+P041,38,Sur,0.733,Comodidad,Producto en uso,Gratis,8,7,Sí
+P042,39,Sur,1.659,Comodidad,Solo el producto,Gratis,8,5,No
+P043,53,Norte,0.876,Duración,Solo el producto,Gratis,8,9,No
+P044,49,Centro,0.657,Comodidad,Producto en uso,Gratis,3,5,No
+P045,60,Norte,0.874,Duración,Solo el producto,De pago,4,8,Sí
+P046,73,Centro,0.707,Descuento,Producto en uso,Gratis,9,7,No
+P047,72,Centro,1.049,Comodidad,Solo el producto,De pago,4,7,No
+P048,66,Norte,0.882,Comodidad,Solo el producto,De pago,3,5,No
+P049,78,Sur,0.728,Duración,Producto en uso,Gratis,7,6,Sí
+P050,37,Norte,1.198,Descuento,Solo el producto,De pago,7,6,Sí
+P051,74,Norte,0.824,Duración,Solo el producto,De pago,5,5,No
+P052,75,Centro,1.243,Descuento,Producto en uso,Gratis,7,8,No
+P053,31,Centro,1.46,Descuento,Producto en uso,Gratis,9,10,Sí
+P054,47,Sur,0.897,Descuento,Solo el producto,De pago,4,6,No
+P055,53,Centro,0.824,Duración,Producto en uso,Gratis,5,8,Sí
+P056,61,Sur,1.062,Duración,Solo el producto,De pago,6,7,No
+P057,61,Centro,1.307,Comodidad,Producto en uso,De pago,3,5,No
+P058,24,Centro,0.999,Duración,Producto en uso,Gratis,7,9,Sí
+P059,47,Sur,1.043,Descuento,Solo el producto,De pago,4,8,Sí
+P060,24,Sur,0.992,Comodidad,Solo el producto,De pago,6,8,Sí
+P061,77,Norte,1.098,Comodidad,Producto en uso,De pago,3,7,No
+P062,30,Centro,1.208,Comodidad,Solo el producto,De pago,6,7,Sí
+P063,45,Centro,0.809,Descuento,Producto en uso,Gratis,7,6,Sí
+P064,72,Norte,0.865,Descuento,Solo el producto,De pago,5,7,No
+P065,50,Centro,1.013,Comodidad,Solo el producto,Gratis,4,9,No
+P066,60,Sur,0.819,Descuento,Producto en uso,De pago,5,3,No
+P067,48,Sur,1.042,Comodidad,Solo el producto,Gratis,4,7,Sí
+P068,70,Centro,1.175,Comodidad,Producto en uso,De pago,3,9,Sí
+P069,54,Sur,0.994,Comodidad,Producto en uso,Gratis,8,8,Sí
+P070,57,Sur,0.834,Duración,Solo el producto,De pago,6,8,No
+P071,46,Sur,0.792,Descuento,Solo el producto,De pago,7,7,No
+P072,43,Norte,1.691,Duración,Solo el producto,De pago,2,8,No
+P073,54,Norte,1.302,Descuento,Producto en uso,Gratis,3,9,No
+P074,50,Norte,0.715,Descuento,Solo el producto,Gratis,3,7,No
+P075,66,Norte,0.777,Descuento,Solo el producto,Gratis,7,10,No
+P076,54,Sur,1.754,Comodidad,Solo el producto,Gratis,7,6,No
+P077,47,Sur,1.574,Duración,Solo el producto,Gratis,2,3,Sí
+P078,71,Norte,1.039,Duración,Producto en uso,Gratis,8,7,No
+P079,31,Centro,1.415,Comodidad,Solo el producto,De pago,3,6,No
+P080,45,Sur,0.64,Comodidad,Solo el producto,Gratis,3,5,No
+P081,48,Centro,1.0,Comodidad,Producto en uso,De pago,5,6,No
+P082,73,Centro,1.249,Comodidad,Solo el producto,De pago,5,6,No
+P083,45,Sur,0.572,Descuento,Producto en uso,Gratis,6,4,Sí
+P084,56,Sur,0.791,Descuento,Producto en uso,De pago,5,9,No
+P085,22,Norte,1.265,Comodidad,Solo el producto,De pago,3,7,Sí
+P086,69,Norte,1.404,Descuento,Solo el producto,Gratis,4,10,Sí
+P087,45,Sur,0.837,Duración,Producto en uso,Gratis,6,7,No
+P088,48,Centro,1.091,Duración,Solo el producto,De pago,2,7,No
+P089,23,Norte,1.616,Comodidad,Producto en uso,Gratis,7,4,No
+P090,60,Sur,0.892,Comodidad,Producto en uso,De pago,3,8,No
+P091,57,Sur,0.67,Descuento,Solo el producto,De pago,8,5,No
+P092,39,Norte,0.982,Comodidad,Solo el producto,De pago,1,7,No
+P093,65,Sur,0.889,Descuento,Producto en uso,De pago,8,9,Sí
+P094,50,Centro,1.477,Comodidad,Solo el producto,Gratis,4,8,Sí
+P095,21,Centro,1.049,Descuento,Solo el producto,Gratis,5,6,No
+P096,31,Norte,0.786,Duración,Solo el producto,De pago,5,5,No
+P097,34,Norte,2.055,Descuento,Solo el producto,De pago,7,8,Sí
+P098,24,Norte,0.861,Duración,Producto en uso,De pago,5,8,Sí
+P099,49,Centro,1.152,Descuento,Solo el producto,De pago,4,9,Sí
+P100,20,Centro,1.225,Comodidad,Producto en uso,De pago,9,7,Sí
+P101,50,Sur,1.265,Duración,Solo el producto,Gratis,7,6,No
+P102,61,Centro,1.053,Comodidad,Solo el producto,Gratis,3,9,No
+P103,53,Centro,1.192,Comodidad,Producto en uso,Gratis,5,6,No
+P104,46,Norte,0.98,Duración,Solo el producto,De pago,8,8,Sí
+P105,34,Norte,0.653,Descuento,Producto en uso,Gratis,7,7,No
+P106,73,Norte,0.936,Descuento,Solo el producto,Gratis,8,5,Sí
+P107,37,Sur,0.942,Descuento,Solo el producto,Gratis,10,5,No
+P108,69,Sur,0.948,Descuento,Solo el producto,De pago,4,8,No
+P109,45,Centro,1.042,Descuento,Solo el producto,Gratis,7,7,No
+P110,41,Sur,0.829,Comodidad,Solo el producto,De pago,3,7,No
+P111,60,Centro,1.487,Comodidad,Solo el producto,De pago,4,6,No
+P112,78,Centro,1.6,Comodidad,Producto en uso,De pago,6,6,No
+P113,66,Sur,0.517,Descuento,Solo el producto,De pago,3,7,No
+P114,54,Norte,1.003,Comodidad,Producto en uso,De pago,5,6,No
+P115,24,Centro,0.808,Comodidad,Producto en uso,Gratis,6,4,No
+P116,65,Sur,0.458,Duración,Producto en uso,Gratis,8,6,No
+P117,66,Sur,1.131,Comodidad,Solo el producto,De pago,3,9,Sí
+P118,43,Centro,0.831,Duración,Solo el producto,De pago,2,5,Sí
+P119,40,Sur,0.893,Comodidad,Solo el producto,De pago,5,7,No
+P120,30,Norte,0.822,Descuento,Producto en uso,Gratis,5,7,Sí
+P121,78,Sur,1.386,Descuento,Solo el producto,De pago,5,8,Sí
+P122,28,Sur,1.45,Duración,Solo el producto,De pago,6,5,Sí
+P123,48,Sur,1.087,Duración,Solo el producto,Gratis,4,4,Sí
+P124,29,Norte,1.231,Comodidad,Solo el producto,De pago,4,7,Sí
+P125,66,Centro,0.967,Duración,Solo el producto,Gratis,4,5,No
+P126,55,Sur,1.043,Comodidad,Solo el producto,De pago,0,6,No
+P127,27,Sur,0.8,Comodidad,Solo el producto,Gratis,3,6,No
+P128,24,Centro,1.01,Descuento,Producto en uso,Gratis,3,9,No
+P129,23,Norte,0.807,Descuento,Producto en uso,De pago,6,7,No
+P130,19,Centro,1.118,Duración,Solo el producto,De pago,3,7,No
+P131,71,Norte,1.282,Descuento,Producto en uso,Gratis,7,5,No
+P132,69,Sur,1.098,Descuento,Producto en uso,De pago,6,4,No
+P133,41,Sur,1.427,Descuento,Solo el producto,De pago,7,6,No
+P134,24,Sur,2.241,Comodidad,Producto en uso,De pago,4,8,No
+P135,35,Sur,0.532,Duración,Solo el producto,De pago,4,8,No
+P136,45,Sur,1.004,Duración,Solo el producto,De pago,6,7,No
+P137,51,Centro,0.843,Descuento,Producto en uso,De pago,9,6,Sí
+P138,48,Sur,0.872,Comodidad,Producto en uso,Gratis,6,5,No
+P139,56,Sur,0.665,Duración,Solo el producto,Gratis,6,8,Sí
+P140,56,Norte,1.016,Duración,Producto en uso,Gratis,6,7,No
+P141,56,Sur,0.925,Comodidad,Producto en uso,Gratis,5,7,Sí
+P142,49,Norte,0.827,Duración,Producto en uso,De pago,2,5,No
+P143,45,Sur,0.927,Descuento,Producto en uso,De pago,6,6,Sí
+P144,76,Sur,0.837,Comodidad,Producto en uso,Gratis,5,8,No
+P145,68,Sur,0.495,Duración,Producto en uso,Gratis,6,8,No
+P146,64,Norte,1.382,Descuento,Solo el producto,De pago,9,5,No
+P147,21,Norte,0.913,Comodidad,Producto en uso,Gratis,5,7,Sí
+P148,53,Norte,0.752,Descuento,Producto en uso,Gratis,7,5,Sí
+P149,72,Norte,1.096,Duración,Producto en uso,De pago,5,8,No
+P150,56,Sur,0.82,Duración,Solo el producto,De pago,7,8,No
+P151,29,Sur,0.521,Duración,Producto en uso,De pago,5,10,Sí
+P152,49,Sur,1.305,Duración,Solo el producto,Gratis,9,9,No
+P153,52,Centro,0.605,Duración,Producto en uso,Gratis,6,5,No
+P154,77,Sur,0.937,Descuento,Producto en uso,De pago,7,7,No
+P155,52,Centro,1.037,Duración,Solo el producto,De pago,7,6,No
+P156,32,Centro,1.499,Duración,Solo el producto,De pago,4,7,No
+P157,24,Sur,1.429,Duración,Solo el producto,De pago,6,8,No
+P158,60,Centro,1.051,Descuento,Solo el producto,De pago,5,7,No
+P159,79,Norte,0.795,Descuento,Producto en uso,De pago,4,7,Sí
+P160,52,Sur,0.883,Comodidad,Solo el producto,De pago,3,4,No
+P161,23,Norte,1.386,Duración,Producto en uso,Gratis,7,7,No
+P162,20,Sur,1.709,Comodidad,Solo el producto,Gratis,9,6,No
+P163,66,Norte,1.177,Descuento,Solo el producto,De pago,4,8,No
+P164,36,Centro,0.824,Descuento,Solo el producto,Gratis,7,9,Sí
+P165,47,Norte,1.362,Duración,Producto en uso,De pago,4,7,No
+P166,75,Norte,0.894,Duración,Solo el producto,De pago,5,8,No
+P167,33,Sur,0.885,Descuento,Producto en uso,De pago,3,6,Sí
+P168,66,Norte,0.92,Descuento,Producto en uso,Gratis,5,9,No
+P169,23,Norte,1.194,Descuento,Solo el producto,De pago,5,7,No
+P170,18,Norte,1.086,Comodidad,Solo el producto,Gratis,4,6,Sí
+P171,20,Norte,1.347,Descuento,Solo el producto,Gratis,6,7,No
+P172,36,Sur,1.475,Comodidad,Solo el producto,De pago,6,4,No
+P173,47,Norte,1.166,Comodidad,Producto en uso,Gratis,6,5,Sí
+P174,18,Norte,0.497,Duración,Producto en uso,De pago,4,6,No
+P175,55,Centro,0.601,Descuento,Producto en uso,Gratis,4,7,No
+P176,69,Norte,1.049,Comodidad,Solo el producto,De pago,3,6,No
+P177,49,Sur,0.981,Descuento,Solo el producto,Gratis,8,6,No
+P178,24,Centro,1.911,Duración,Producto en uso,Gratis,6,6,Sí
+P179,69,Centro,0.991,Descuento,Producto en uso,De pago,5,4,Sí
+P180,21,Norte,0.955,Duración,Solo el producto,Gratis,7,7,No
+P181,49,Norte,1.327,Duración,Producto en uso,Gratis,8,7,No
+P182,78,Centro,1.376,Duración,Producto en uso,Gratis,8,8,No
+P183,40,Sur,0.932,Comodidad,Solo el producto,De pago,4,8,No
+P184,45,Sur,1.153,Descuento,Producto en uso,De pago,4,7,Sí
+P185,33,Centro,0.712,Duración,Solo el producto,De pago,1,6,No
+P186,37,Sur,0.754,Comodidad,Producto en uso,De pago,3,6,No
+P187,32,Sur,1.448,Comodidad,Solo el producto,De pago,3,6,No
+P188,21,Norte,0.656,Duración,Producto en uso,Gratis,8,7,No
+P189,63,Centro,1.319,Duración,Producto en uso,Gratis,7,9,No
+P190,42,Sur,1.226,Duración,Producto en uso,De pago,4,4,No
+P191,79,Sur,1.26,Duración,Producto en uso,Gratis,8,6,Sí
+P192,40,Centro,1.315,Comodidad,Solo el producto,De pago,2,7,No
+P193,66,Sur,1.184,Duración,Solo el producto,De pago,3,5,Sí
+P194,50,Centro,0.526,Duración,Producto en uso,Gratis,4,7,No
+P195,56,Centro,0.74,Duración,Producto en uso,De pago,3,4,No
+P196,18,Norte,0.835,Descuento,Producto en uso,Gratis,6,6,Sí
+P197,71,Sur,1.316,Descuento,Producto en uso,Gratis,5,4,No
+P198,27,Sur,0.713,Duración,Solo el producto,Gratis,4,7,No
+P199,77,Centro,0.809,Comodidad,Producto en uso,De pago,7,5,No
+P200,31,Norte,0.897,Duración,Producto en uso,De pago,2,7,No
+P201,65,Centro,1.484,Descuento,Solo el producto,De pago,3,6,No
+P202,45,Sur,0.649,Comodidad,Solo el producto,De pago,4,5,No
+P203,65,Sur,0.666,Comodidad,Producto en uso,Gratis,7,6,No
+P204,36,Centro,1.207,Descuento,Producto en uso,De pago,7,7,No
+P205,33,Sur,0.529,Comodidad,Solo el producto,De pago,4,6,No
+P206,56,Sur,1.105,Comodidad,Producto en uso,Gratis,5,6,No
+P207,18,Centro,0.873,Duración,Solo el producto,Gratis,5,6,Sí
+P208,35,Norte,0.623,Comodidad,Solo el producto,Gratis,7,6,No
+P209,59,Centro,0.882,Descuento,Solo el producto,Gratis,4,8,Sí
+P210,74,Centro,0.74,Comodidad,Solo el producto,Gratis,1,6,No
+P211,46,Norte,1.052,Duración,Solo el producto,Gratis,6,7,No
+P212,77,Sur,1.115,Duración,Solo el producto,Gratis,3,4,Sí
+P213,35,Norte,1.563,Descuento,Producto en uso,Gratis,7,8,No
+P214,21,Centro,0.996,Descuento,Solo el producto,De pago,8,8,No
+P215,60,Norte,1.031,Duración,Solo el producto,Gratis,6,6,No
+P216,30,Norte,0.841,Duración,Solo el producto,Gratis,9,6,No
+P217,78,Centro,0.993,Duración,Producto en uso,Gratis,3,4,No
+P218,52,Norte,1.37,Descuento,Producto en uso,Gratis,7,7,Sí
+P219,77,Centro,0.561,Duración,Solo el producto,Gratis,6,6,No
+P220,65,Norte,1.219,Duración,Producto en uso,Gratis,8,4,No
+P221,60,Norte,0.852,Duración,Producto en uso,De pago,4,6,No
+P222,21,Sur,1.022,Duración,Solo el producto,De pago,5,7,No
+P223,70,Sur,1.102,Descuento,Producto en uso,De pago,6,7,Sí
+P224,29,Norte,1.291,Descuento,Solo el producto,De pago,5,7,No
+P225,23,Centro,1.074,Descuento,Solo el producto,Gratis,4,6,Sí
+P226,46,Norte,0.889,Comodidad,Producto en uso,De pago,2,8,Sí
+P227,24,Sur,1.098,Descuento,Producto en uso,De pago,7,7,No
+P228,59,Centro,1.004,Descuento,Solo el producto,Gratis,7,8,No
+P229,78,Centro,0.94,Comodidad,Producto en uso,Gratis,6,10,Sí
+P230,74,Sur,1.063,Descuento,Solo el producto,De pago,6,4,No
+P231,75,Centro,1.3,Descuento,Solo el producto,Gratis,8,6,No
+P232,71,Centro,1.042,Comodidad,Producto en uso,De pago,3,6,No
+P233,33,Norte,1.048,Duración,Solo el producto,De pago,6,5,No
+P234,67,Centro,0.68,Comodidad,Solo el producto,Gratis,8,8,Sí
+P235,33,Centro,0.963,Descuento,Producto en uso,De pago,8,6,No
+P236,21,Norte,0.573,Duración,Producto en uso,Gratis,7,9,No
+P237,65,Centro,1.241,Comodidad,Producto en uso,De pago,6,8,No
+P238,78,Norte,0.754,Duración,Producto en uso,De pago,2,7,No
+P239,68,Norte,1.475,Descuento,Solo el producto,De pago,4,7,Sí
+P240,56,Centro,2.455,Descuento,Producto en uso,Gratis,9,8,Sí
+P241,77,Centro,0.888,Comodidad,Solo el producto,De pago,7,7,No
+P242,23,Norte,1.49,Comodidad,Producto en uso,De pago,6,9,No
+P243,24,Sur,1.129,Duración,Solo el producto,De pago,4,7,No
+P244,33,Centro,0.846,Comodidad,Solo el producto,De pago,4,8,No
+P245,22,Centro,0.777,Descuento,Producto en uso,De pago,7,8,Sí
+P246,56,Norte,1.184,Descuento,Producto en uso,De pago,10,8,No
+P247,20,Centro,1.52,Duración,Producto en uso,Gratis,8,4,No
+P248,41,Sur,1.112,Duración,Solo el producto,De pago,4,7,No
+P249,49,Norte,0.635,Duración,Solo el producto,Gratis,7,7,No
+P250,45,Centro,0.731,Comodidad,Producto en uso,Gratis,7,5,No
+P251,54,Centro,0.934,Descuento,Solo el producto,De pago,10,5,No
+P252,67,Norte,1.503,Duración,Solo el producto,De pago,6,6,No
+P253,73,Norte,1.089,Comodidad,Solo el producto,Gratis,5,7,No
+P254,69,Norte,1.103,Duración,Solo el producto,De pago,5,4,No
+P255,64,Sur,1.438,Descuento,Solo el producto,Gratis,4,7,No
+P256,51,Sur,0.94,Duración,Solo el producto,Gratis,4,8,Sí
+P257,54,Centro,0.974,Descuento,Producto en uso,De pago,5,7,No
+P258,67,Centro,0.947,Descuento,Producto en uso,Gratis,5,7,Sí
+P259,47,Sur,0.587,Descuento,Solo el producto,De pago,6,8,No
+P260,43,Norte,1.15,Duración,Producto en uso,Gratis,7,5,No
+P261,69,Centro,1.131,Comodidad,Producto en uso,De pago,7,7,Sí
+P262,78,Norte,1.34,Duración,Producto en uso,Gratis,9,7,Sí
+P263,41,Sur,0.7,Descuento,Producto en uso,De pago,6,5,Sí
+P264,55,Sur,0.783,Comodidad,Solo el producto,De pago,4,7,No
+P265,20,Centro,1.324,Descuento,Producto en uso,De pago,2,8,No
+P266,77,Centro,1.102,Comodidad,Solo el producto,De pago,5,5,No
+P267,68,Sur,1.511,Duración,Solo el producto,Gratis,7,8,No
+P268,20,Sur,0.772,Duración,Producto en uso,Gratis,5,6,No
+P269,41,Centro,1.062,Comodidad,Producto en uso,De pago,4,4,No
+P270,72,Norte,0.816,Comodidad,Solo el producto,De pago,3,5,No
+P271,57,Centro,1.097,Duración,Producto en uso,De pago,7,5,No
+P272,52,Sur,0.865,Comodidad,Solo el producto,De pago,5,7,No
+P273,25,Sur,1.174,Comodidad,Producto en uso,De pago,7,6,No
+P274,62,Sur,1.383,Descuento,Solo el producto,Gratis,4,6,Sí
+P275,56,Sur,1.225,Comodidad,Solo el producto,De pago,9,4,No
+P276,29,Sur,0.581,Duración,Producto en uso,De pago,4,7,Sí
+P277,47,Sur,1.326,Descuento,Solo el producto,Gratis,4,5,No
+P278,52,Sur,1.144,Descuento,Solo el producto,De pago,6,6,No
+P279,52,Centro,0.731,Comodidad,Solo el producto,Gratis,4,7,No
+P280,35,Centro,0.767,Descuento,Producto en uso,De pago,9,8,No
+P281,49,Sur,1.002,Comodidad,Producto en uso,De pago,4,6,No
+P282,24,Norte,1.188,Duración,Producto en uso,De pago,4,6,Sí
+P283,54,Centro,0.874,Duración,Solo el producto,Gratis,8,7,Sí
+P284,18,Centro,0.615,Duración,Producto en uso,Gratis,9,6,Sí
+P285,19,Centro,1.088,Comodidad,Solo el producto,De pago,3,8,No
+P286,74,Norte,1.052,Comodidad,Solo el producto,De pago,3,9,No
+P287,69,Sur,2.08,Comodidad,Solo el producto,De pago,4,6,No
+P288,59,Norte,0.679,Duración,Producto en uso,Gratis,6,5,Sí
+P289,47,Norte,2.132,Descuento,Producto en uso,Gratis,10,7,Sí
+P290,30,Centro,1.688,Comodidad,Solo el producto,Gratis,8,9,No
+P291,44,Sur,1.095,Duración,Solo el producto,Gratis,8,8,Sí
+P292,33,Norte,1.645,Duración,Solo el producto,De pago,7,8,No
+P293,29,Norte,1.029,Descuento,Solo el producto,De pago,5,9,Sí
+P294,46,Centro,1.341,Duración,Producto en uso,Gratis,8,6,No
+P295,50,Centro,0.802,Duración,Solo el producto,De pago,5,7,Sí
+P296,68,Sur,1.024,Duración,Solo el producto,Gratis,4,8,No
+P297,51,Norte,0.738,Duración,Solo el producto,De pago,8,7,Sí
+P298,25,Norte,0.623,Descuento,Producto en uso,De pago,2,8,No
+P299,25,Centro,0.922,Duración,Producto en uso,De pago,5,5,No
+P300,78,Sur,0.821,Comodidad,Solo el producto,Gratis,4,5,No
+P301,27,Sur,1.187,Descuento,Producto en uso,De pago,3,10,No
+P302,76,Sur,1.464,Comodidad,Solo el producto,Gratis,5,8,No
+P303,57,Centro,0.951,Duración,Solo el producto,De pago,5,7,No
+P304,33,Norte,1.018,Comodidad,Producto en uso,De pago,6,9,No
+P305,44,Sur,1.058,Duración,Solo el producto,Gratis,4,10,No
+P306,57,Centro,0.604,Duración,Solo el producto,Gratis,7,10,No
+P307,55,Norte,1.084,Descuento,Solo el producto,De pago,6,3,No
+P308,40,Sur,1.003,Duración,Solo el producto,Gratis,7,7,No
+P309,42,Norte,0.986,Comodidad,Solo el producto,De pago,1,8,No
+P310,61,Sur,0.719,Descuento,Solo el producto,De pago,4,4,No
+P311,57,Norte,0.552,Comodidad,Producto en uso,De pago,4,4,No
+P312,23,Norte,0.928,Duración,Solo el producto,De pago,6,6,No
+P313,62,Norte,1.099,Comodidad,Solo el producto,Gratis,4,10,No
+P314,47,Sur,1.495,Comodidad,Producto en uso,De pago,4,8,No
+P315,70,Sur,1.404,Descuento,Solo el producto,De pago,3,10,No
+P316,54,Centro,1.547,Descuento,Solo el producto,Gratis,4,7,Sí
+P317,51,Norte,1.117,Duración,Producto en uso,De pago,3,8,No
+P318,56,Norte,1.415,Descuento,Solo el producto,De pago,7,9,Sí
+P319,41,Norte,0.94,Descuento,Solo el producto,De pago,3,8,No
+P320,60,Centro,1.207,Descuento,Solo el producto,De pago,0,7,No
+P321,36,Centro,1.323,Descuento,Producto en uso,Gratis,7,7,Sí
+P322,73,Centro,2.241,Comodidad,Producto en uso,De pago,4,1,No
+P323,61,Centro,1.076,Comodidad,Producto en uso,De pago,6,7,No
+P324,32,Sur,0.683,Comodidad,Producto en uso,De pago,6,4,No
+P325,72,Centro,1.512,Comodidad,Solo el producto,Gratis,5,5,Sí
+P326,27,Centro,0.789,Comodidad,Producto en uso,Gratis,5,8,No
+P327,75,Centro,0.982,Descuento,Solo el producto,Gratis,5,8,Sí
+P328,42,Norte,0.916,Descuento,Solo el producto,Gratis,6,4,Sí
+P329,40,Norte,0.762,Descuento,Solo el producto,Gratis,5,8,Sí
+P330,53,Centro,1.492,Descuento,Producto en uso,Gratis,7,8,Sí
+P331,19,Norte,1.196,Duración,Solo el producto,De pago,7,7,Sí
+P332,77,Centro,0.832,Duración,Solo el producto,De pago,3,8,No
+P333,70,Centro,1.021,Comodidad,Producto en uso,De pago,4,7,No
+P334,62,Sur,0.878,Descuento,Solo el producto,De pago,4,4,No
+P335,24,Norte,1.203,Descuento,Solo el producto,De pago,6,7,Sí
+P336,63,Norte,0.893,Comodidad,Solo el producto,De pago,5,6,No
+P337,41,Norte,0.795,Comodidad,Producto en uso,De pago,7,5,Sí
+P338,78,Centro,0.824,Comodidad,Solo el producto,Gratis,7,6,Sí
+P339,66,Norte,0.877,Duración,Solo el producto,De pago,5,5,Sí
+P340,34,Sur,1.091,Duración,Solo el producto,Gratis,7,6,No
+P341,30,Centro,0.759,Duración,Producto en uso,Gratis,4,5,Sí
+P342,34,Norte,0.974,Duración,Producto en uso,De pago,6,8,Sí
+P343,54,Norte,1.142,Duración,Producto en uso,De pago,6,10,No
+P344,44,Norte,2.016,Comodidad,Producto en uso,De pago,9,6,No
+P345,46,Centro,1.293,Descuento,Producto en uso,Gratis,9,7,No
+P346,36,Sur,0.409,Descuento,Solo el producto,Gratis,5,7,No
+P347,72,Norte,0.858,Duración,Producto en uso,Gratis,5,7,No
+P348,58,Sur,0.888,Duración,Producto en uso,De pago,7,6,Sí
+P349,22,Centro,1.101,Comodidad,Producto en uso,Gratis,2,3,No
+P350,77,Norte,1.601,Duración,Solo el producto,De pago,3,7,Sí
+P351,18,Sur,1.249,Duración,Solo el producto,De pago,5,6,No
+P352,27,Sur,0.501,Comodidad,Solo el producto,Gratis,7,5,Sí
+P353,28,Centro,1.096,Descuento,Producto en uso,De pago,6,7,Sí
+P354,50,Centro,1.033,Descuento,Solo el producto,Gratis,8,6,No
+P355,69,Sur,1.132,Descuento,Producto en uso,De pago,5,7,Sí
+P356,60,Centro,1.503,Duración,Producto en uso,Gratis,6,6,Sí
+P357,23,Sur,0.721,Descuento,Solo el producto,De pago,5,7,Sí
+P358,48,Centro,1.392,Descuento,Producto en uso,Gratis,5,7,Sí
+P359,52,Norte,0.609,Descuento,Producto en uso,De pago,6,7,No
+P360,74,Centro,1.015,Comodidad,Producto en uso,De pago,4,6,No
+P361,31,Norte,1.121,Duración,Solo el producto,Gratis,6,8,Sí
+P362,63,Sur,1.984,Descuento,Solo el producto,De pago,0,7,No
+P363,45,Centro,0.81,Descuento,Producto en uso,De pago,6,6,No
+P364,72,Centro,0.602,Comodidad,Solo el producto,Gratis,4,9,Sí
+P365,68,Sur,1.229,Descuento,Producto en uso,Gratis,6,7,No
+P366,24,Sur,0.82,Descuento,Solo el producto,Gratis,6,9,Sí
+P367,34,Centro,1.599,Duración,Producto en uso,De pago,4,5,Sí
+P368,30,Centro,0.809,Duración,Producto en uso,De pago,7,7,No
+P369,28,Norte,0.769,Descuento,Producto en uso,De pago,8,10,Sí
+P370,22,Sur,1.453,Duración,Producto en uso,Gratis,8,9,No
+P371,70,Centro,1.026,Descuento,Solo el producto,Gratis,8,7,Sí
+P372,69,Centro,1.35,Duración,Producto en uso,Gratis,7,6,Sí
+P373,44,Norte,0.651,Duración,Solo el producto,De pago,5,5,Sí
+P374,77,Centro,1.641,Duración,Producto en uso,De pago,3,6,No
+P375,64,Centro,0.838,Comodidad,Solo el producto,De pago,4,5,No
+P376,18,Centro,1.279,Duración,Producto en uso,Gratis,9,5,No
+P377,59,Sur,0.74,Duración,Producto en uso,De pago,7,5,No
+P378,66,Norte,0.628,Descuento,Producto en uso,Gratis,6,5,No
+P379,60,Centro,0.926,Descuento,Solo el producto,Gratis,6,7,Sí
+P380,63,Sur,1.054,Duración,Producto en uso,Gratis,8,4,No
+P381,51,Sur,1.605,Duración,Producto en uso,Gratis,6,7,Sí
+P382,74,Norte,1.111,Descuento,Solo el producto,Gratis,9,8,No
+P383,77,Sur,1.239,Duración,Solo el producto,Gratis,4,5,Sí
+P384,34,Sur,1.219,Duración,Solo el producto,Gratis,7,5,No
+P385,34,Sur,2.5,Comodidad,Producto en uso,Gratis,7,6,No
+P386,62,Norte,0.782,Comodidad,Solo el producto,De pago,5,6,No
+P387,32,Centro,1.457,Descuento,Solo el producto,De pago,6,8,No
+P388,32,Sur,0.956,Duración,Producto en uso,Gratis,7,3,Sí
+P389,55,Centro,1.081,Descuento,Producto en uso,Gratis,3,7,No
+P390,22,Sur,0.849,Descuento,Producto en uso,Gratis,8,9,Sí
+P391,27,Centro,1.417,Comodidad,Solo el producto,De pago,6,7,No
+P392,64,Centro,0.686,Duración,Solo el producto,De pago,5,9,No
+P393,57,Norte,0.673,Duración,Solo el producto,De pago,7,10,No
+P394,20,Norte,0.94,Comodidad,Solo el producto,Gratis,3,6,Sí
+P395,62,Centro,0.707,Descuento,Producto en uso,Gratis,7,9,Sí
+P396,61,Sur,1.235,Descuento,Solo el producto,De pago,6,8,No
+P397,51,Sur,1.319,Duración,Solo el producto,De pago,4,6,Sí
+P398,35,Norte,0.798,Descuento,Producto en uso,De pago,8,7,No
+P399,30,Centro,1.265,Comodidad,Producto en uso,Gratis,7,6,Sí
+P400,48,Norte,0.82,Duración,Producto en uso,Gratis,5,5,No
+P401,28,Norte,0.987,Descuento,Producto en uso,Gratis,8,7,No
+P402,73,Sur,1.002,Duración,Producto en uso,De pago,7,8,Sí
+P403,73,Norte,1.756,Duración,Producto en uso,Gratis,5,8,No
+P404,33,Sur,1.0,Comodidad,Producto en uso,De pago,6,6,No
+P405,79,Sur,0.761,Duración,Producto en uso,Gratis,7,7,Sí
+P406,47,Norte,0.759,Descuento,Solo el producto,Gratis,7,8,Sí
+P407,49,Norte,1.433,Comodidad,Solo el producto,Gratis,3,3,No
+P408,40,Centro,0.606,Duración,Solo el producto,De pago,7,8,No
+P409,75,Norte,0.868,Duración,Solo el producto,De pago,6,4,No
+P410,29,Sur,0.892,Duración,Solo el producto,De pago,5,5,No
+P411,32,Sur,0.479,Duración,Solo el producto,Gratis,6,8,No
+P412,47,Norte,0.869,Duración,Producto en uso,Gratis,7,9,Sí
+P413,47,Sur,1.351,Comodidad,Solo el producto,Gratis,5,5,No
+P414,29,Sur,1.072,Comodidad,Producto en uso,Gratis,5,5,Sí
+P415,75,Centro,0.763,Descuento,Producto en uso,De pago,6,5,Sí
+P416,67,Centro,1.23,Duración,Producto en uso,Gratis,5,6,No
+P417,59,Centro,1.168,Descuento,Solo el producto,De pago,4,6,Sí
+P418,56,Norte,1.836,Descuento,Solo el producto,De pago,3,6,No
+P419,75,Centro,0.8,Duración,Solo el producto,Gratis,5,4,Sí
+P420,35,Norte,0.89,Duración,Producto en uso,Gratis,8,9,Sí
+P421,32,Sur,1.012,Descuento,Producto en uso,De pago,6,6,No
+P422,78,Norte,0.959,Duración,Producto en uso,De pago,5,5,Sí
+P423,21,Norte,1.026,Comodidad,Solo el producto,De pago,4,8,Sí
+P424,39,Centro,0.968,Duración,Producto en uso,De pago,4,6,No
+P425,22,Norte,0.812,Descuento,Solo el producto,De pago,2,9,No
+P426,59,Sur,0.618,Comodidad,Solo el producto,Gratis,8,8,No
+P427,73,Centro,0.845,Descuento,Producto en uso,Gratis,5,9,No
+P428,63,Norte,0.659,Comodidad,Solo el producto,Gratis,2,6,Sí
+P429,70,Norte,0.729,Comodidad,Producto en uso,Gratis,7,7,Sí
+P430,34,Norte,0.848,Duración,Producto en uso,Gratis,7,4,Sí
+P431,23,Norte,1.163,Duración,Producto en uso,Gratis,5,4,Sí
+P432,18,Norte,1.29,Descuento,Solo el producto,De pago,2,7,No
+P433,19,Norte,0.731,Descuento,Solo el producto,De pago,2,6,No
+P434,73,Centro,1.093,Duración,Producto en uso,De pago,8,9,No
+P435,32,Sur,1.268,Duración,Producto en uso,De pago,5,6,No
+P436,77,Centro,0.983,Duración,Producto en uso,Gratis,5,4,No
+P437,26,Centro,0.609,Duración,Solo el producto,De pago,8,7,No
+P438,28,Centro,0.521,Duración,Producto en uso,Gratis,5,6,No
+P439,34,Sur,1.262,Duración,Producto en uso,De pago,3,7,No
+P440,27,Norte,1.309,Duración,Producto en uso,Gratis,7,5,Sí
+P441,52,Sur,1.08,Duración,Solo el producto,Gratis,6,5,Sí
+P442,44,Sur,0.724,Duración,Producto en uso,Gratis,9,7,Sí
+P443,35,Centro,1.536,Descuento,Producto en uso,De pago,3,8,No
+P444,55,Centro,1.43,Comodidad,Producto en uso,Gratis,6,7,Sí
+P445,68,Centro,0.98,Duración,Solo el producto,De pago,1,8,No
+P446,79,Sur,0.929,Duración,Producto en uso,Gratis,7,4,No
+P447,71,Norte,0.552,Comodidad,Producto en uso,Gratis,5,6,Sí
+P448,77,Norte,1.244,Duración,Solo el producto,De pago,4,7,No
+P449,69,Norte,0.612,Comodidad,Producto en uso,Gratis,5,8,No
+P450,79,Centro,1.217,Comodidad,Solo el producto,Gratis,7,7,No
+P451,39,Centro,1.235,Duración,Producto en uso,Gratis,9,6,Sí
+P452,33,Centro,1.021,Descuento,Solo el producto,Gratis,6,7,No
+P453,68,Sur,1.594,Comodidad,Solo el producto,Gratis,5,6,No
+P454,55,Sur,0.901,Descuento,Solo el producto,De pago,4,5,No
+P455,54,Norte,1.184,Duración,Producto en uso,De pago,6,7,No
+P456,45,Sur,1.26,Descuento,Producto en uso,Gratis,5,8,No
+P457,43,Sur,1.069,Duración,Solo el producto,Gratis,10,8,No
+P458,32,Centro,0.875,Duración,Solo el producto,Gratis,5,4,No
+P459,25,Sur,1.436,Comodidad,Solo el producto,De pago,7,6,Sí
+P460,22,Norte,1.127,Comodidad,Solo el producto,De pago,4,4,No
+P461,29,Centro,0.937,Comodidad,Producto en uso,De pago,2,8,No
+P462,28,Sur,0.944,Comodidad,Solo el producto,Gratis,2,7,No
+P463,38,Norte,1.032,Duración,Producto en uso,Gratis,5,8,No
+P464,40,Sur,1.968,Duración,Producto en uso,Gratis,5,5,Sí
+P465,63,Centro,1.025,Duración,Producto en uso,Gratis,6,3,No
+P466,23,Sur,0.924,Comodidad,Producto en uso,Gratis,4,5,No
+P467,28,Norte,0.721,Duración,Producto en uso,De pago,10,6,No
+P468,27,Sur,0.688,Descuento,Producto en uso,De pago,10,5,No
+P469,50,Centro,0.562,Duración,Solo el producto,De pago,1,5,No
+P470,20,Centro,1.065,Comodidad,Producto en uso,De pago,6,9,No
+P471,78,Norte,1.001,Comodidad,Producto en uso,De pago,7,4,No
+P472,56,Norte,0.729,Duración,Producto en uso,Gratis,6,7,No
+P473,31,Sur,0.635,Comodidad,Solo el producto,Gratis,5,4,No
+P474,48,Norte,0.9,Descuento,Producto en uso,De pago,8,7,Sí
+P475,27,Sur,0.848,Duración,Producto en uso,Gratis,7,8,No
+P476,33,Sur,0.664,Comodidad,Solo el producto,Gratis,3,7,No
+P477,51,Norte,1.086,Comodidad,Solo el producto,De pago,7,8,No
+P478,50,Sur,1.035,Duración,Solo el producto,Gratis,5,9,Sí
+P479,75,Centro,0.977,Comodidad,Solo el producto,De pago,8,4,No
+P480,44,Centro,1.25,Descuento,Producto en uso,De pago,4,7,Sí
+P481,71,Centro,0.815,Duración,Solo el producto,De pago,0,7,Sí
+P482,58,Sur,1.491,Comodidad,Solo el producto,Gratis,5,7,No
+P483,71,Norte,0.731,Descuento,Solo el producto,De pago,7,10,No
+P484,75,Centro,1.157,Comodidad,Solo el producto,Gratis,6,7,Sí
+P485,32,Norte,1.199,Duración,Solo el producto,De pago,5,8,No
+P486,39,Sur,0.917,Comodidad,Producto en uso,Gratis,4,8,No
+P487,67,Norte,1.101,Descuento,Solo el producto,De pago,7,7,No
+P488,57,Sur,0.674,Duración,Producto en uso,Gratis,3,7,Sí
+P489,27,Norte,0.631,Descuento,Producto en uso,Gratis,8,6,No
+P490,31,Norte,0.933,Comodidad,Solo el producto,Gratis,3,7,Sí
+P491,36,Centro,0.796,Descuento,Solo el producto,De pago,4,7,No
+P492,76,Centro,1.183,Comodidad,Solo el producto,De pago,2,6,Sí
+P493,58,Norte,1.0,Duración,Producto en uso,Gratis,4,6,No
+P494,56,Centro,1.192,Descuento,Producto en uso,De pago,8,9,No
+P495,68,Centro,1.09,Comodidad,Producto en uso,Gratis,4,6,No
+P496,27,Norte,1.053,Comodidad,Producto en uso,Gratis,6,10,No
+P497,78,Sur,1.019,Descuento,Solo el producto,Gratis,5,9,Sí
+P498,33,Sur,0.886,Duración,Solo el producto,Gratis,8,8,Sí
+P499,76,Sur,0.862,Comodidad,Producto en uso,De pago,2,6,No
+P500,27,Sur,1.824,Descuento,Solo el producto,De pago,5,9,Sí
+P501,58,Sur,0.584,Duración,Producto en uso,Gratis,8,7,Sí
+P502,29,Norte,0.936,Descuento,Solo el producto,De pago,9,7,No
+P503,70,Norte,1.338,Comodidad,Solo el producto,De pago,2,5,No
+P504,37,Norte,1.123,Descuento,Producto en uso,De pago,4,8,No
+P505,60,Norte,1.511,Descuento,Solo el producto,De pago,5,7,No
+P506,69,Norte,1.168,Comodidad,Producto en uso,Gratis,9,6,No
+P507,39,Sur,0.678,Duración,Producto en uso,De pago,3,6,No
+P508,46,Sur,0.897,Duración,Producto en uso,Gratis,8,6,No
+P509,59,Norte,0.649,Descuento,Producto en uso,De pago,4,5,No
+P510,35,Norte,1.33,Duración,Solo el producto,De pago,2,6,No
+P511,51,Sur,1.526,Comodidad,Producto en uso,De pago,2,9,No
+P512,43,Sur,0.867,Descuento,Solo el producto,Gratis,6,6,Sí
+P513,35,Norte,1.164,Descuento,Solo el producto,De pago,7,10,No
+P514,34,Centro,0.874,Duración,Producto en uso,De pago,5,4,No
+P515,25,Sur,0.642,Descuento,Producto en uso,Gratis,3,9,Sí
+P516,63,Norte,0.864,Comodidad,Producto en uso,De pago,4,8,Sí
+P517,50,Sur,0.615,Duración,Producto en uso,De pago,7,8,No
+P518,21,Norte,0.833,Duración,Solo el producto,De pago,6,8,Sí
+P519,73,Norte,1.052,Descuento,Producto en uso,Gratis,7,5,Sí
+P520,35,Norte,1.228,Comodidad,Solo el producto,Gratis,8,8,No
+P521,31,Centro,1.456,Comodidad,Solo el producto,Gratis,3,8,Sí
+P522,38,Sur,0.893,Comodidad,Producto en uso,De pago,2,7,Sí
+P523,37,Centro,1.059,Duración,Producto en uso,De pago,10,3,No
+P524,29,Centro,1.12,Comodidad,Producto en uso,Gratis,7,8,No
+P525,78,Centro,1.166,Descuento,Producto en uso,Gratis,6,6,No
+P526,63,Norte,0.419,Duración,Producto en uso,Gratis,5,6,Sí
+P527,54,Sur,0.781,Descuento,Producto en uso,De pago,1,9,No
+P528,29,Sur,1.252,Comodidad,Producto en uso,Gratis,7,9,No
+P529,57,Centro,0.705,Duración,Solo el producto,De pago,0,7,No
+P530,36,Centro,1.062,Comodidad,Solo el producto,Gratis,1,6,No
+P531,38,Norte,1.266,Descuento,Solo el producto,Gratis,6,10,Sí
+P532,21,Norte,0.558,Descuento,Solo el producto,Gratis,9,9,Sí
+P533,77,Centro,0.93,Descuento,Solo el producto,Gratis,5,7,No
+P534,64,Sur,1.057,Descuento,Producto en uso,Gratis,7,6,No
+P535,56,Sur,0.988,Duración,Solo el producto,Gratis,5,7,No
+P536,40,Sur,0.622,Duración,Solo el producto,De pago,5,4,No
+P537,45,Sur,1.092,Comodidad,Solo el producto,Gratis,2,9,No
+P538,58,Centro,0.831,Comodidad,Producto en uso,De pago,9,7,No
+P539,45,Sur,1.259,Duración,Solo el producto,Gratis,4,6,No
+P540,31,Norte,1.119,Comodidad,Solo el producto,De pago,5,7,No
+P541,39,Sur,0.833,Duración,Producto en uso,Gratis,2,4,No
+P542,19,Sur,1.036,Comodidad,Producto en uso,De pago,8,6,No
+P543,45,Sur,0.798,Comodidad,Producto en uso,Gratis,7,6,Sí
+P544,37,Norte,0.796,Duración,Solo el producto,Gratis,9,4,No
+P545,34,Sur,0.611,Descuento,Solo el producto,Gratis,5,6,No
+P546,66,Sur,0.913,Duración,Producto en uso,De pago,7,7,No
+P547,34,Sur,1.248,Comodidad,Solo el producto,De pago,4,4,No
+P548,69,Sur,1.014,Duración,Producto en uso,De pago,5,6,Sí
+P549,53,Sur,0.972,Comodidad,Solo el producto,De pago,7,4,No
+P550,39,Sur,0.809,Descuento,Producto en uso,De pago,4,7,Sí
+P551,48,Norte,0.834,Comodidad,Solo el producto,Gratis,7,4,Sí
+P552,70,Sur,1.22,Comodidad,Producto en uso,De pago,8,8,No
+P553,19,Norte,0.623,Comodidad,Producto en uso,Gratis,9,8,Sí
+P554,21,Sur,1.81,Descuento,Producto en uso,De pago,8,8,Sí
+P555,30,Norte,0.956,Comodidad,Producto en uso,Gratis,6,9,No
+P556,50,Centro,1.869,Comodidad,Producto en uso,Gratis,4,7,Sí
+P557,42,Centro,1.385,Duración,Solo el producto,De pago,7,7,No
+P558,33,Sur,0.858,Comodidad,Solo el producto,De pago,3,7,No
+P559,41,Norte,1.212,Descuento,Producto en uso,Gratis,9,6,No
+P560,45,Norte,1.049,Comodidad,Producto en uso,Gratis,5,3,Sí
+P561,37,Centro,1.116,Comodidad,Producto en uso,Gratis,6,5,No
+P562,31,Sur,1.232,Duración,Solo el producto,De pago,5,5,No
+P563,44,Sur,0.823,Duración,Producto en uso,Gratis,7,7,Sí
+P564,73,Sur,0.805,Descuento,Solo el producto,Gratis,5,6,Sí
+P565,19,Norte,0.855,Duración,Solo el producto,Gratis,6,6,No
+P566,36,Norte,0.643,Duración,Producto en uso,De pago,4,7,Sí
+P567,67,Centro,0.895,Comodidad,Producto en uso,De pago,6,7,No
+P568,76,Norte,1.036,Descuento,Solo el producto,Gratis,7,10,Sí
+P569,66,Norte,1.042,Duración,Producto en uso,Gratis,7,6,Sí
+P570,24,Sur,1.024,Descuento,Solo el producto,Gratis,4,5,No
+P571,26,Centro,0.858,Duración,Producto en uso,De pago,6,9,No
+P572,44,Sur,1.223,Descuento,Solo el producto,Gratis,6,6,No
+P573,18,Sur,0.522,Descuento,Solo el producto,De pago,6,7,No
+P574,45,Norte,0.856,Duración,Producto en uso,Gratis,6,8,No
+P575,59,Norte,0.873,Descuento,Solo el producto,De pago,3,7,No
+P576,61,Centro,1.26,Duración,Solo el producto,Gratis,7,8,Sí
+P577,27,Centro,1.175,Duración,Producto en uso,De pago,4,6,No
+P578,39,Norte,1.223,Duración,Producto en uso,Gratis,7,6,Sí
+P579,26,Centro,0.965,Comodidad,Producto en uso,De pago,1,8,Sí
+P580,48,Norte,1.277,Descuento,Solo el producto,De pago,6,6,Sí
+P581,20,Sur,0.71,Duración,Solo el producto,De pago,6,6,Sí
+P582,22,Sur,0.98,Comodidad,Producto en uso,De pago,3,6,No
+P583,79,Norte,0.508,Descuento,Solo el producto,Gratis,7,10,Sí
+P584,37,Centro,1.601,Duración,Solo el producto,Gratis,5,9,No
+P585,39,Centro,1.543,Duración,Solo el producto,Gratis,8,7,Sí
+P586,62,Sur,0.8,Descuento,Producto en uso,De pago,7,7,Sí
+P587,51,Norte,0.742,Descuento,Producto en uso,De pago,3,6,No
+P588,24,Norte,0.51,Duración,Producto en uso,Gratis,6,9,No
+P589,44,Norte,0.604,Duración,Producto en uso,De pago,2,7,No
+P590,46,Sur,0.991,Comodidad,Producto en uso,De pago,4,8,No
+P591,77,Centro,0.912,Comodidad,Solo el producto,De pago,5,4,No
+P592,32,Sur,0.614,Comodidad,Producto en uso,Gratis,7,8,Sí
+P593,23,Norte,0.823,Comodidad,Producto en uso,Gratis,6,7,No
+P594,28,Centro,0.783,Duración,Producto en uso,De pago,5,8,Sí
+P595,27,Sur,1.101,Descuento,Solo el producto,De pago,5,9,No
+P596,25,Centro,1.183,Comodidad,Solo el producto,De pago,3,7,Sí
+P597,45,Centro,0.895,Descuento,Solo el producto,Gratis,7,7,No
+P598,68,Norte,0.99,Duración,Solo el producto,De pago,7,8,No
+P599,48,Sur,0.955,Comodidad,Solo el producto,Gratis,6,5,Sí
+P600,60,Centro,0.511,Comodidad,Producto en uso,Gratis,7,9,No

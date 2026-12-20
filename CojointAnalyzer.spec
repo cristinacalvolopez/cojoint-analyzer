@@ -4,9 +4,11 @@
 Uso: pyinstaller --noconfirm CojointAnalyzer.spec
 Genera dist/Cojoint Analyzer.app.
 """
+from glob import glob
+
 from PyInstaller.utils.hooks import collect_all
 
-datas = [("static", "static")]
+datas = [("static", "static")] + [(f, "sample_data") for f in glob("sample_data/*.csv")]
 binaries = []
 hiddenimports = [
     "uvicorn.logging",
@@ -79,7 +81,7 @@ app = BUNDLE(
     info_plist={
         "CFBundleName": "Cojoint Analyzer",
         "CFBundleDisplayName": "Cojoint Analyzer",
-        "CFBundleShortVersionString": "1.0.0",
+        "CFBundleShortVersionString": "1.1.0",
         "NSHighResolutionCapable": True,
         "LSUIElement": False,
     },
