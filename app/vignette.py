@@ -211,6 +211,7 @@ def run_vignette_ols(df: pd.DataFrame, config: VignetteMappingConfig, baselines:
         "outcome_mean": float(np.average(y, weights=sub["_weight"])),
         "baselines": baseline_map,
         "coefficients": format_coefficients(model.params, model.bse, model.pvalues, conf_int, meta),
+        "cov": model.cov_params().loc[[m["column"] for m in meta], [m["column"] for m in meta]].to_numpy(),
     }
 
 

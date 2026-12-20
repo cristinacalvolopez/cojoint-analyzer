@@ -259,6 +259,29 @@ class SessionConfig(BaseModel):
     experiments: list[dict]
     recodes: list[RecodeRequest] = Field(default_factory=list)
     added_columns: list[AddedColumn] = Field(default_factory=list)
+    reshape: dict | None = None  # cómo se pasó a una fila por persona (ver `longform.py`)
+
+
+class AcceptProposals(BaseModel):
+    """Propuestas del primer análisis que se aceptan."""
+    ids: list[str] = Field(min_length=1)
+    confirm: bool = True  # False: se crean sin confirmar, para corregirlas antes
+
+
+class ExploreRequest(BaseModel):
+    """Una variable, o varias si son las opciones de una respuesta múltiple."""
+    columns: list[str] = Field(min_length=1)
+    by: str | None = None
+    weight_column: str | None = None
+    person_column: str | None = None
+    sample_filter: SampleFilter | None = None
+
+
+class GroupsRequest(BaseModel):
+    column: str = Field(min_length=1)
+    method: str = Field(default="ols", pattern="^(ols|clogit)$")
+    attributes: list[str] | None = None
+    baselines: dict[str, str] = Field(default_factory=dict)
 
 
 class ExperimentDuplicate(BaseModel):

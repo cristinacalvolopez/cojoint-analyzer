@@ -285,11 +285,12 @@ async function detectExternal(x) {
 // ---------- Acciones ----------
 export async function uploadDesign(file) {
   const x = active();
+  if (!x.draft) await loadSuggestion(x);
   const form = new FormData();
   form.append("file", file);
   const r = await api("POST", `/api/design/${S.sid}/${x.info.id}/upload`, form);
   x.design = { filename: r.filename, n_rows: r.n_rows, columns: r.design_columns };
-  x.draft = { respondent_id: x.draft.respondent_id, tasks: [], profiles: [], attributes: [], join_keys: [], choice_columns: {}, choice_value_map: {}, design_task_column: r.design_task_column, design_profile_column: r.design_profile_column };
+  x.draft = { respondent_id: x.draft.respondent_id, weight_column: x.draft.weight_column, tasks: [], profiles: [], attributes: [], join_keys: [], choice_columns: {}, choice_value_map: {}, design_task_column: r.design_task_column, design_profile_column: r.design_profile_column };
   Object.assign(x, { summary: null, effects: null, tables: null, battery: null, dirty: false, folds: undefined });
   await detectExternal(x);
   await refresh();

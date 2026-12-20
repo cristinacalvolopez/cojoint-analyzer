@@ -34,7 +34,7 @@ def canonical_series(series: pd.Series) -> pd.Series:
 
 
 _LEADING_NUMBER_RE = re.compile(r"\s*([-−]?\d+(?:[.,]\d+)*)(.*)", re.DOTALL)
-_RANGE_RE = re.compile(r"\s*(?:[-–—/]|a|to|y|and)\s*\d", re.IGNORECASE)
+_RANGE_RE = re.compile(r"\s*(?:[-–—/_]|a|to|y|and)\s*\d", re.IGNORECASE)
 _THOUSANDS_RE = re.compile(r"[-−]?\d{1,3}([.,]\d{3})+")
 
 

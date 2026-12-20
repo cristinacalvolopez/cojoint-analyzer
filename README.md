@@ -24,9 +24,17 @@ que maneja esos formatos lo exige.
 
 Un solo menú lateral, con los pasos en orden:
 
-1. **Datos**: las variables del fichero. Permite crear una variable de dos
-   categorías a partir de una escala, y traer variables de otro archivo (por
-   ejemplo, el peso).
+1. **Datos**: al subir el fichero se analiza y se proponen los experimentos que
+   contiene (puede haber varios), con su configuración, los motivos y los
+   ficheros que faltan, si falta alguno. Cada propuesta se acepta, se corrige o
+   se descarta; también se puede configurar todo a mano. Además:
+   - **Variables**: buscar, crear una variable de dos categorías a partir de una
+     escala y traer variables de otro archivo (por ejemplo, el peso).
+   - **Explorar**: frecuencias, medias e histogramas de cualquier variable,
+     cruces entre dos (con su contraste), respuesta múltiple, peso y filtro, y
+     un resumen de todas las variables en Excel.
+   - Si el fichero tiene una fila por perfil mostrado, lo convierte a una fila
+     por persona.
 2. **Diseño**: se elige el tipo de experimento con dos preguntas y la
    aplicación enseña lo que ha encontrado (tareas, perfiles, atributos y una
    tarea real tal como la vio una persona). Se confirma, o se corrige. Aquí
@@ -39,6 +47,8 @@ Un solo menú lateral, con los pasos en orden:
    pueden tratar como número.
 4. **Resultados**: *Descriptivos* (porcentajes y medias) y *Efectos* (AMCE).
    «Sobre tus datos» explica cada resultado con sus propios números.
+   «Comparar entre grupos de personas» repite el modelo en cada grupo y
+   contrasta si los efectos difieren.
 
 «Descargar» reúne gráficos, tablas, datos preparados y proyecto. «Historial»
 permite volver a cualquier punto anterior.
@@ -73,6 +83,16 @@ Además, usados por todos los tipos de experimento:
 - `app/levels.py`: nombre, orden y agrupación de los niveles. También iguala
   las formas de un mismo código (`1`, `1.0`, `"1"`) antes de comparar, y lee
   el número de los atributos continuos (`30 años` → 30; `18-24` no es un número).
+- `app/advisor.py`: primer análisis del archivo. Propone experimentos a partir
+  de la forma de los nombres, de quién tiene dato en cada columna y del reparto
+  de los valores. No cambia nada por sí solo.
+- `app/longform.py`: reconoce un archivo con una fila por perfil y lo pasa a una
+  fila por persona.
+- `app/explore.py`: descriptivos y cruces de cualquier variable. Medias con
+  errores robustos; tablas con ji cuadrado, corregida (Rao-Scott) si hay pesos
+  o varias filas por persona.
+- `app/groups.py`: compara los efectos entre grupos de personas con un contraste
+  de homogeneidad que no depende del nivel de referencia.
 - `app/weights.py`: comprueba el peso muestral. Un texto o un número negativo
   detienen el cálculo.
 - `app/codebook.py`: lee un libro de códigos (Excel o CSV) y propone a qué
@@ -302,6 +322,10 @@ cojoint-analyzer/
 │   ├── amce.py           # estimación AMCE (OLS clustered / clogit) + utilidades compartidas
 │   ├── vignette.py       # detección, validación y estimación OLS para experimentos de viñeta
 │   ├── design_join.py     # cruce fichero de diseño externo × respuestas (conjoint_design)
+│   ├── advisor.py         # primer análisis: propuestas y archivos que faltan
+│   ├── longform.py        # de una fila por perfil a una fila por persona
+│   ├── explore.py         # explorar cualquier variable
+│   ├── groups.py          # comparar efectos entre grupos
 │   ├── crosstab.py        # tablas comparativas y conjuntos de respuesta múltiple (viñeta)
 │   ├── export.py          # descarga del fichero reestructurado/mapeado en xlsx/sav/dta/csv
 │   ├── levels.py          # nombre, orden y agrupación de niveles

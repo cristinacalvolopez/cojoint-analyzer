@@ -1,4 +1,5 @@
 import json
+import logging
 import sys
 from pathlib import Path
 from urllib.parse import quote
@@ -10,13 +11,17 @@ from fastapi.staticfiles import StaticFiles
 import numpy as np
 import pandas as pd
 
+from . import advisor as advisormod
 from . import amce as amcemod
 from . import codebook as codebookmod
 from . import crosstab as crosstabmod
 from . import design_join as designmod
 from . import explain as explainmod
+from . import explore as exploremod
 from . import export as exportmod
+from . import groups as groupsmod
 from . import levels as levelsmod
+from . import longform as longmod
 from . import mapping as mappingmod
 from . import merge as mergemod
 from . import project as projectmod
@@ -26,6 +31,7 @@ from . import store
 from . import vignette as vignettemod
 from .readers import read_dataset
 from .schema import (
+    AcceptProposals,
     AddedColumn,
     AmceRequest,
     ConjointMappingConfig,
@@ -35,7 +41,9 @@ from .schema import (
     ExperimentCreate,
     ExperimentDuplicate,
     ExperimentUpdate,
+    ExploreRequest,
     ExternalDesignMappingConfig,
+    GroupsRequest,
     LevelsUpdate,
     MissingCodes,
     MultiResponseRequest,
@@ -162,7 +170,7 @@ async def columns_overview(session_id: str):
     labels = store.get_labels(session_id)
     out = []
     for c in df.columns:
-        col = df[c]
+        col = exploremod.blank_to_missing(df[c])
         counts = col.value_counts()
         counts = counts[counts > 0]
         numeric = pd.api.types.is_numeric_dtype(col) and not pd.api.types.is_bool_dtype(col)
@@ -291,6 +299,143 @@ async def remove_session(session_id: str):
     return {"ok": True}
 
 
+# ---------- Primer análisis: propuestas ----------
+
+
+def _used_by(proposal: dict, experiments: list[dict]) -> str | None:
+    """Experimento que ya recoge esta propuesta, se creara como se creara."""
+    for e in experiments:
+        if e["kind"] != proposal["kind"]:
+            continue
+        m = e["mapping"]
+        if m is None:
+            if (e["sample_filter"].model_dump() if e["sample_filter"] else None) == proposal["sample_filter"]:
+                return e["id"]
+            continue
+        columns = (set(m.choice_columns.values()) if e["kind"] == "conjoint_design" else {a.column for a in m.attributes} if e["kind"] == "vignette"
+                   else {c for a in m.attributes for by in a.columns.values() for c in by.values()})
+        if columns & set(proposal["key_columns"]):
+            return e["id"]
+    return None
+
+
+@app.get("/api/session/{session_id}/advice")
+def get_advice(session_id: str):
+    """Qué experimentos parece contener el archivo y qué falta. No cambia nada."""
+    try:
+        advice = store.cached_advice(session_id, advisormod.analyze)
+    except store.NotFound:
+        raise
+    except Exception:
+        logging.exception("No se pudo analizar el archivo")
+        return {"error": True, "proposals": [], "unresolved": [], "files": [], "checks": [], "multi": [], "weights": [],
+                "weight": None, "id_column": None, "long": None, "is_design": False, "n_people": int(len(store.get_df(session_id)))}
+    experiments = store.list_experiment_records(session_id)
+    proposals = []
+    for p in advice["proposals"]:
+        used = _used_by(p, experiments)
+        experiments = [e for e in experiments if e["id"] != used]
+        proposals.append({**p, "used_by": used})
+    return {**advice, "proposals": proposals, "error": False}
+
+
+@app.post("/api/session/{session_id}/accept")
+def accept_proposals(session_id: str, payload: AcceptProposals):
+    """Crea los experimentos propuestos. Los que no se puedan confirmar (falta
+    el diseño, o un dato) se crean igualmente, para completarlos a mano."""
+    proposals = [p for p in get_advice(session_id)["proposals"] if p["id"] in payload.ids and not p["used_by"]]
+    if not proposals:
+        raise HTTPException(400, "Esta propuesta ya no está disponible. Vuelve a abrir «Datos».")
+    names = ", ".join(f"«{p['name']}»" for p in proposals)
+    store.record(session_id, f"Usar la propuesta {names}" if len(proposals) == 1 else f"Usar las propuestas {names}")
+    created = []
+    for p in proposals:
+        sample_filter = SampleFilter(**p["sample_filter"]) if p["sample_filter"] else None
+        experiment_id = store.create_experiment(session_id, p["name"], p["kind"], sample_filter)
+        item = {"id": experiment_id, "proposal": p["id"], "name": p["name"], "confirmed": False, "problem": None}
+        complete = p["mapping"] is not None and (p["kind"] != "conjoint" or p["mapping"]["choice_columns"])
+        if payload.confirm and complete:
+            try:
+                _apply(session_id, experiment_id, _MAPPING_MODELS[p["kind"]](**p["mapping"]))
+                item["confirmed"] = True
+            except HTTPException as e:
+                item["problem"] = str(e.detail)
+        created.append(item)
+    return {**_session_payload(session_id), "created": created}
+
+
+def _reshape_long(session_id: str, spec: dict) -> None:
+    wide, labels = longmod.to_wide(store.get_df(session_id), store.get_labels(session_id), spec)
+    store.set_reshaped(session_id, wide, labels, {k: v for k, v in spec.items() if k != "before"})
+
+
+@app.post("/api/session/{session_id}/to-wide")
+def reshape_to_wide(session_id: str):
+    """Pasa un archivo con una fila por perfil a una fila por persona."""
+    spec = get_advice(session_id)["long"]
+    if not spec:
+        raise HTTPException(400, "Este archivo ya tiene una fila por persona.")
+    if store.list_experiments(session_id):
+        raise HTTPException(400, "Elimina antes los experimentos que hayas creado: se hicieron con el archivo tal como está.")
+    store.record(session_id, "Pasar a una fila por persona")
+    try:
+        _reshape_long(session_id, spec)
+    except ValueError as e:
+        store.discard_last_record(session_id)
+        raise HTTPException(400, str(e))
+    return _session_payload(session_id)
+
+
+# ---------- Explorar ----------
+
+
+def _weights_or_400(df: pd.DataFrame, column: str | None) -> pd.Series:
+    if not column:
+        return pd.Series(1.0, index=df.index)
+    try:
+        return read_weights(df, column).fillna(0)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/explore/{session_id}")
+def explore(session_id: str, payload: ExploreRequest):
+    df, labels = _get_df_or_404(session_id), store.get_labels(session_id)
+    flt = payload.sample_filter
+    needed = [*payload.columns, payload.by, payload.weight_column, payload.person_column, flt.column if flt else None]
+    unknown = [c for c in needed if c and c not in df.columns]
+    if unknown:
+        raise HTTPException(400, f"No existe la variable «{unknown[0]}».")
+    if flt:
+        df = df[df[flt.column].astype(str).isin(flt.values)]
+        if df.empty:
+            raise HTTPException(400, "Ninguna fila cumple ese filtro.")
+    df = df.reset_index(drop=True)
+    weights = _weights_or_400(df, payload.weight_column)
+    person, _ = reshapemod.respondent_keys(df, payload.person_column)
+    first = payload.columns[0]
+    try:
+        if len(payload.columns) > 1:
+            out = exploremod.describe_multi(df, payload.columns, labels, weights, payload.by)
+        elif payload.by and payload.by != first:
+            out = exploremod.describe_two(df, first, payload.by, labels, weights, person)
+        else:
+            out = exploremod.describe_one(df[first], weights)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"column": first, "column_label": labels.get(first, first), **out, "weighted": bool(payload.weight_column), "n_rows": int(len(df))}
+
+
+@app.get("/api/explore/{session_id}/summary")
+def explore_summary(session_id: str, weight_column: str | None = None):
+    df = _get_df_or_404(session_id).reset_index(drop=True)
+    if weight_column and weight_column not in df.columns:
+        raise HTTPException(400, "Esa variable de peso no existe.")
+    content = exploremod.summary_workbook(df, store.get_labels(session_id), _weights_or_400(df, weight_column))
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers=_attachment(f"{Path(store.get_filename(session_id)).stem}_resumen.xlsx"))
+
+
 @app.get("/api/session/{session_id}/config")
 async def export_session_config(session_id: str):
     """Configuración de todos los conjuntos de la sesión (tipo, filtro de
@@ -310,6 +455,7 @@ def _config(session_id: str) -> dict:
         "app": "cojoint-analyzer",
         "config_version": 2,
         "source_filename": store.get_filename(session_id),
+        "reshape": store.get_reshape(session_id),
         "recodes": store.get_recodes(session_id),
         "experiments": [
             {
@@ -332,6 +478,13 @@ def _restore(session_id: str, config: SessionConfig, designs: dict[int, tuple[st
     """Recrea los experimentos de una configuración guardada. Lo que no se
     pueda recrear se explica, sin impedir que se recupere el resto."""
     restored, pending, failed = [], [], []
+    if config.reshape and store.get_reshape(session_id) is None:
+        try:
+            before = SessionConfig(experiments=[], **config.reshape.get("before", {}))
+            failed += _restore(session_id, before)["failed"]
+            _reshape_long(session_id, config.reshape)
+        except (KeyError, TypeError, ValueError) as e:
+            return {"restored": [], "pending_design": [], "failed": [f"No se ha podido pasar a una fila por persona: {e}"]}
     existing = set(store.get_df(session_id).columns)
     for spec in config.added_columns:
         if spec.new_column in existing:
@@ -392,7 +545,8 @@ async def download_project(session_id: str):
 async def open_project(file: UploadFile = File(...)):
     try:
         raw, data, design_files = projectmod.unpack(await file.read())
-        config = SessionConfig(experiments=raw["experiments"], recodes=raw.get("recodes", []), added_columns=raw.get("added_columns", []))
+        config = SessionConfig(experiments=raw["experiments"], recodes=raw.get("recodes", []), added_columns=raw.get("added_columns", []),
+                               reshape=raw.get("reshape"))
         filename = str(raw["source_filename"])
     except (KeyError, TypeError):
         raise HTTPException(400, "Este archivo no es un proyecto de Cojoint Analyzer.")
@@ -814,6 +968,7 @@ def _continuous(config) -> dict[str, float]:
 
 def _finish_result(result: dict, config, column_labels: dict[str, str]) -> dict:
     """Añade las etiquetas visibles, las filas del gráfico y la explicación."""
+    result.pop("cov", None)  # solo sirve para comparar grupos
     labels = {a.name: a.label for a in config.attributes}
     if result.get("weight"):
         result["weight"]["label"] = column_labels.get(config.weight_column, config.weight_column)
@@ -1074,6 +1229,74 @@ async def vignette_multi_response(session_id: str, experiment_id: str, payload: 
     if group_column:
         result["group_column"] = attr.column
     return result
+
+
+# ---------- Comparar el efecto entre grupos de personas (los tres tipos) ----------
+
+
+@app.post("/api/groups/{session_id}/{experiment_id}")
+def compare_groups(session_id: str, experiment_id: str, payload: GroupsRequest):
+    """El mismo modelo en cada grupo de `column`, y si sus efectos difieren."""
+    long_df = _get_long_df_or_400(session_id, experiment_id)
+    config = store.get_experiment_mapping(session_id, experiment_id)
+    vignette = store.get_experiment_kind(session_id, experiment_id) == "vignette"
+    people = store.get_filtered_df(session_id, experiment_id)
+    labels = store.get_labels(session_id)
+    if payload.column not in people.columns:
+        raise HTTPException(400, f"No existe la variable «{payload.column}».")
+    if vignette and payload.column in [config.outcome_column, *[a.column for a in config.attributes]]:
+        raise HTTPException(400, "Elige una característica de la persona, no una parte del experimento.")
+    if vignette and not config.outcome_column:
+        raise HTTPException(400, "Elige antes una sola pregunta en «Diseño».")
+    label = labels.get(payload.column, payload.column)
+    attributes = [a for a in config.attributes if not payload.attributes or a.name in payload.attributes]
+    names = [a.name for a in attributes]
+    try:
+        group, levels = groupsmod.split_people(people[payload.column], label)
+        if vignette:
+            row_group = group
+            source = {a.name: levelsmod.apply_levels(long_df[a.column], a) for a in attributes}
+        else:
+            _, row_key = reshapemod.respondent_keys(people, config.respondent_id)
+            by_row = dict(zip(row_key, group))
+            row_group = pd.Series([by_row.get(s[: len(s) - len(str(t)) - 2]) for s, t in zip(long_df["choice_set"], long_df["task"])], index=long_df.index)
+            source = {a.name: long_df[a.name] for a in attributes}
+        # La referencia es la misma en todos los grupos, aunque a alguno le falten niveles.
+        baselines = {}
+        for a in attributes:
+            if not a.continuous:
+                all_levels = levelsmod.category_levels(source[a.name])
+                wanted = payload.baselines.get(a.name)
+                baselines[a.name] = wanted if wanted in all_levels else all_levels[0]
+    except (ValueError, IndexError) as e:
+        raise HTTPException(400, str(e) or "No hay datos suficientes para comparar.")
+
+    results, skipped = [], []
+    for level in levels:
+        here = long_df[(row_group == level).to_numpy()]
+        n = len(here) if vignette else here["respondent_id"].nunique()
+        if n < groupsmod.MIN_PEOPLE:
+            skipped.append({"group": level, "reason": f"Solo tiene {n} personas. Hacen falta al menos {groupsmod.MIN_PEOPLE}."})
+            continue
+        missing = [a.label for a in attributes if not a.continuous and baselines[a.name] not in levelsmod.category_levels(source[a.name][here.index])]
+        if missing:
+            skipped.append({"group": level, "reason": f"Nadie vio el nivel de referencia de «{missing[0]}». Elige otra referencia en «Opciones»."})
+            continue
+        try:
+            if vignette:
+                r = vignettemod.run_vignette_ols(here, config.model_copy(update={"attributes": attributes}), baselines)
+            else:
+                r = amcemod.run_amce(here, payload.method, names, baselines, _continuous(config))
+        except ValueError as e:
+            skipped.append({"group": level, "reason": str(e)})
+            continue
+        r["group"] = level
+        results.append(r)
+    test = groupsmod.same_effects(results) if len(results) > 1 else []
+    shown = {a.name: a.label for a in attributes}
+    out = [_finish_result(r, config, labels) for r in results]
+    return {"results": out, "skipped": skipped, "label": label, "test": [{**t, "label": shown[t["attribute"]]} for t in test],
+            "n_without_group": int(group.isna().sum())}
 
 
 # ---------- Mapeo (conjuntos de tipo "elección con diseño externo") ----------

@@ -22,11 +22,12 @@ function niceTicks(min, max, count = 6) {
   return { ticks, digits: Math.min(digits, 4) };
 }
 
-export function effectsChart(rows, scaleName, title) {
+// `shared`: filas de todos los gráficos que se comparan, para que usen el mismo eje.
+export function effectsChart(rows, scaleName, title, shared = rows) {
   const s = SCALES[scaleName];
   const left = labelWidth(rows.map((r) => r.level));
   const width = 860, right = 24, rowH = 28, headH = 32, top = 8;
-  const values = rows.flatMap((r) => (r.ci_low === null ? [0] : [r.ci_low * s.k, r.ci_high * s.k]));
+  const values = shared.flatMap((r) => (r.ci_low === null ? [0] : [r.ci_low * s.k, r.ci_high * s.k]));
   let min = Math.min(0, ...values), max = Math.max(0, ...values);
   const pad = (max - min) * 0.06 || 1;
   min -= pad; max += pad;

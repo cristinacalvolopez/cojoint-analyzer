@@ -6,11 +6,12 @@ import { loadColors, pickColor, resetColors, savePng, savePngCharts, saveSvg, ta
 import { changed, designActs, designChanges, designPage, enterDesign, uploadDesign } from "./design.js";
 import { openHelp } from "./help.js";
 import { checkActs, checkChanges, checkPage, effectCells, enterCheck, enterResults, resultActs, resultChanges, resultsPage } from "./results.js";
+import { dataActs, dataChanges, dataPage, enterData, exploreRows } from "./data.js";
 import { $, $$, api, closeDialog, download, esc, fmt, int, openDialog, plural, shown, toast } from "./util.js";
 
 export const S = {
   sid: null, filename: "", nRows: 0, nCols: 0, columns: [], history: [],
-  exps: {}, order: [], active: null, step: "data", values: {}, overview: null,
+  exps: {}, order: [], active: null, step: "data", values: {}, overview: null, advice: null, dismissed: [], held: null, dataTab: "advice",
   label(name) {
     const c = this.columns.find((k) => k.name === name);
     return c && c.label !== c.name ? `${c.label} (${c.name})` : name;
@@ -26,13 +27,13 @@ export async function hydrate(id) {
   const s = await api("GET", `/api/experiments/${S.sid}/${id}/state`);
   const old = S.exps[id];
   // Se conservan las preferencias de la vista; los cálculos se rehacen.
-  const keep = old ? { tab: old.tab, off: old.off, baselines: old.baselines, method: old.method, outcomes: old.outcomes, many: old.many, multi: old.multi, multiGroup: old.multiGroup } : {};
+  const keep = old ? { tab: old.tab, off: old.off, baselines: old.baselines, method: old.method, outcomes: old.outcomes, many: old.many, multi: old.multi, multiGroup: old.multiGroup, groupBy: old.groupBy } : {};
   S.exps[id] = { ...keep, info: s.experiment, draft: s.mapping, summary: s.summary, issues: s.issues, design: s.design ?? null };
   if (old?.draft?.outcome_column !== s.mapping?.outcome_column) { S.exps[id].outcomes = undefined; S.exps[id].many = undefined; }
 }
 
-async function loadSession(p) {
-  Object.assign(S, { sid: p.session_id, filename: p.filename, nRows: p.n_rows, nCols: p.n_cols, columns: p.columns, history: p.history, overview: null, values: {} });
+export async function loadSession(p) {
+  Object.assign(S, { sid: p.session_id, filename: p.filename, nRows: p.n_rows, nCols: p.n_cols, columns: p.columns, history: p.history, overview: null, values: {}, advice: null, explore: null });
   const ids = p.experiments.map((e) => e.id);
   for (const id of S.order) if (!ids.includes(id)) delete S.exps[id];
   S.order = ids;
@@ -44,7 +45,9 @@ export async function refresh() {
   const p = await api("GET", `/api/session/${S.sid}`);
   S.history = p.history;
   if (p.columns.length !== S.columns.length) S.overview = null;
+  S.advice = null;
   S.columns = p.columns;
+  if (S.step === "data") await enterData();
 }
 
 export async function setStep(step) {
@@ -52,7 +55,7 @@ export async function setStep(step) {
   scrollTo(0, 0);
   render();
   const x = active();
-  if (step === "data" && !S.overview) S.overview = (await api("GET", `/api/columns/${S.sid}/overview`)).columns;
+  if (step === "data") await enterData();
   if (step === "design") await enterDesign(x);
   if (step === "check") await enterCheck(x);
   if (step === "results") await enterResults(x);
@@ -63,8 +66,8 @@ export async function setStep(step) {
 const SAMPLES = [["conjoint", "Elección: un café"], ["vignette", "Viñeta: un anuncio"], ["conjoint_design", "Elección con el diseño en otro archivo: un viaje"]];
 function homePage() {
   return `<div class="home"><h1>¿Qué hace que se elija un perfil u otro?</h1>
-    <p>Sube los datos de tu experimento. La aplicación reconoce el diseño, comprueba los datos y calcula los efectos.</p>
-    <label class="drop" data-drop="data">${art.file}<span><strong>Elige tu archivo o arrástralo aquí</strong><span class="muted">Excel, CSV, SPSS o Stata, hasta 50 MB. No sale de tu ordenador.</span></span><input class="sr" type="file" data-chg="data-file" accept=".xlsx,.xls,.csv,.dta,.sav"></label>
+    <p>Sube los datos de tu experimento. La aplicación los analiza, te propone cómo configurarlos y te dice si falta algún archivo. No hace falta que sepas cómo están hechos.</p>
+    <label class="drop" data-drop="data">${art.file}<span><strong>Elige tu archivo o arrástralo aquí</strong><span class="muted">Excel, CSV, SPSS o Stata, hasta 50 MB. Puede tener varios experimentos. No sale de tu ordenador.</span></span><input class="sr" type="file" data-chg="data-file" accept=".xlsx,.xls,.csv,.dta,.sav"></label>
     <p class="muted" style="margin-top:14px">¿Ya tenías algo empezado? <label class="link">Abrir un proyecto guardado<input class="sr" type="file" data-chg="project-file" accept=".cojoint"></label></p>
     <div class="samples"><h2>¿Quieres probar antes?</h2><p class="muted">Abre un ejemplo ya preparado. Los datos son inventados.</p><div class="row">${SAMPLES.map(([kind, title]) => `<button type="button" class="btn" data-act="sample" data-v="${kind}">${title}</button>`).join("")}</div></div>
     <p id="homeStatus" class="muted" role="status"></p>
@@ -77,28 +80,15 @@ function newPage() {
   const n = (S.draftNew ??= { shape: null, where: null });
   const opt = (key, v, picture, title, text) => `<button type="button" data-act="pick" data-key="${key}" data-v="${v}" aria-pressed="${n[key] === v}">${picture}<strong>${title}</strong><small>${text}</small></button>`;
   const ready = n.shape === "vignette" || (n.shape === "choice" && n.where);
-  return `<div class="page-head"><div><h1>Nuevo experimento</h1><p class="muted">Dos preguntas para saber cómo analizarlo.</p></div></div>
+  return `<div class="page-head"><div><h1>Nuevo experimento</h1><p class="muted">Dos preguntas para saber cómo analizarlo.${n.filter ? ` Solo contará a las personas con «${esc(S.label(n.filter.column))}» = ${esc(shown(n.filter.values[0]))}.` : ""}</p></div></div>
     <h2>¿Qué hacía cada persona?</h2><div class="pick">
       ${opt("shape", "choice", art.choice, "Elegía entre varios perfiles", "Veía dos o más a la vez y se quedaba con uno.")}
       ${opt("shape", "vignette", art.vignette, "Valoraba uno solo", "Veía un texto, una foto o un perfil y respondía preguntas.")}</div>
     ${n.shape === "choice" ? `<h2>¿Dónde están las características de los perfiles?</h2><div class="pick">
       ${opt("where", "same", art.oneFile, "En este mismo archivo", "Hay columnas con lo que se veía en cada perfil.")}
       ${opt("where", "other", art.twoFiles, "En otro archivo", "Aquí solo está la respuesta y la versión que vio cada persona.")}</div>` : ""}
-    ${ready ? `<div class="row"><label class="field"><span>Nombre del experimento</span><input type="text" id="newName" value="Experimento ${S.order.length + 1}"></label><button type="button" class="btn btn--main" data-act="create">Crear y buscar el diseño</button></div>` : ""}
+    ${ready ? `<div class="row"><label class="field"><span>Nombre del experimento</span><input type="text" id="newName" value="${esc(n.filter && /\p{L}{3}/u.test(n.filter.values[0]) ? n.filter.values[0] : `Experimento ${S.order.length + 1}`)}"></label><button type="button" class="btn btn--main" data-act="create">Crear y buscar el diseño</button></div>` : ""}
     ${S.order.length ? "" : `<p class="muted" style="margin-top:26px">¿Tienes una configuración guardada de este mismo archivo? <label class="link">Cargarla<input class="sr" type="file" data-chg="config-file" accept=".json"></label></p>`}`;
-}
-
-function dataPage() {
-  if (!S.overview) return `<p class="busy">Leyendo las variables…</p>`;
-  const q = (S.search || "").toLowerCase();
-  const detail = (c) => (c.range ? `De ${shown(c.range[0])} a ${shown(c.range[1])}, media ${fmt(c.mean, 2)}` : c.top.map((t) => `${shown(t.value)} (${int(t.n)})`).join(", ") + (c.n_levels > 3 ? "…" : ""));
-  return `<div class="page-head"><div><h1>Datos</h1><p class="muted">${esc(S.filename)} · ${plural(S.nRows, "fila", "filas")} · ${plural(S.columns.length, "variable", "variables")}</p></div>
-      <div class="row"><label class="btn">Añadir de otro archivo<input class="sr" type="file" data-chg="other-file" accept=".xlsx,.xls,.csv,.dta,.sav"></label><button type="button" class="btn" data-act="recode">Crear variable</button>${S.order.length ? "" : `<button type="button" class="btn btn--main" data-act="new">Configurar el experimento</button>`}</div></div>
-    <label class="field" style="max-width:340px;margin-bottom:12px"><span>Buscar variable</span><input type="search" data-input="search" value="${esc(S.search || "")}"></label>
-    <div class="card scroll scroll--tall" style="padding:0 12px"><table><thead><tr><th>Variable</th><th class="left">Tipo</th><th class="left">Contenido</th><th>Sin dato</th></tr></thead><tbody>${S.overview.map((c) => {
-      const text = `${c.name} ${c.label}`.toLowerCase();
-      return `<tr data-search="${esc(text)}"${text.includes(q) ? "" : " hidden"}><td><strong>${esc(c.label)}</strong>${c.label !== c.name ? `<br><span class="muted">${esc(c.name)}</span>` : ""}</td><td class="left">${c.kind}</td><td class="left">${esc(detail(c))}</td><td>${c.n_missing ? `${int(c.n_missing)} (${fmt(100 * c.n_missing / S.nRows, 0)}%)` : "—"}</td></tr>`;
-    }).join("")}</tbody></table></div>`;
 }
 
 // ---------- Marco: cabecera y menú de pasos ----------
@@ -123,14 +113,15 @@ function topHtml() {
   const help = `<button type="button" class="btn btn--quiet" data-act="help">Ayuda</button>`;
   if (!S.sid) return help + theme;
   const x = active();
-  const here = S.step === "results" && x;
+  const exploring = S.step === "data" && S.dataTab === "explore" && S.explore?.result;
+  const here = exploring || (S.step === "results" && x);
   const chart = here && $(".chart");
-  const table = here && (x.tab === "tables" ? x.tables : x.effects?.results.length);
+  const table = exploring || (here && (x.tab === "tables" ? x.tables : x.effects?.results.length));
   const item = (what, title, small, on = true) => `<button type="button" class="menu__item" data-act="download" data-v="${what}"${on ? "" : " disabled"}>${title}${small ? `<small>${small}</small>` : ""}</button>`;
   return `<button type="button" class="btn btn--quiet" data-act="history"${S.history.length ? "" : " disabled"}>Historial</button>
     <details class="menu"><summary class="btn">Descargar</summary><div class="menu__panel">
-      <div class="menu__group">Gráfico${here ? "" : " (en Resultados)"}</div>${item("png", "Imagen (.png)", "", chart)}${item("svg", "Vectorial (.svg)", "", chart)}
-      <div class="menu__group">Tablas${here ? "" : " (en Resultados)"}</div>${item("table-xlsx", "Excel (.xlsx)", "", table)}${item("table-csv", "CSV (.csv)", "", table)}${item("table-png", "Imagen (.png)", "", table && x.tab !== "tables")}
+      <div class="menu__group">Gráfico${here ? "" : " (en Resultados o Explorar)"}</div>${item("png", "Imagen (.png)", "", chart)}${item("svg", "Vectorial (.svg)", "", chart)}
+      <div class="menu__group">Tablas${here ? "" : " (en Resultados o Explorar)"}</div>${item("table-xlsx", "Excel (.xlsx)", "", table)}${item("table-csv", "CSV (.csv)", "", table)}${item("table-png", "Imagen (.png)", "", table && !exploring && x.tab !== "tables")}
       <div class="menu__group">Datos preparados${x?.summary ? ` de «${esc(x.info.name)}»` : ""}</div>${[["xlsx", "Excel (.xlsx)"], ["sav", "SPSS (.sav)"], ["dta", "Stata (.dta)"], ["csv", "CSV (.csv)"]].map(([f, t]) => item(`data-${f}`, t, "", !!x?.summary)).join("")}
       <div class="menu__group">Seguir otro día</div>${item("project", "Proyecto completo (.cojoint)", "Incluye tus datos: guárdalo en un lugar seguro")}${item("config", "Solo la configuración (.json)", "Sin datos")}</div></details>
     <button type="button" class="btn btn--quiet" data-act="close">Cerrar archivo</button>${help}${theme}`;
@@ -159,15 +150,17 @@ function reportText(r) {
   if (r.failed.length) out.push(`No se ha podido recuperar: ${r.failed.join(" ")}`);
   return out.join("\n");
 }
-async function openFile(url, file) {
-  $("#homeStatus").textContent = "Leyendo el archivo…";
+export async function openFile(url, file) {
+  const status = $("#homeStatus");
+  if (status) status.textContent = "Leyendo y analizando el archivo…";
   const form = new FormData();
   form.append("file", file);
   try {
     const p = await api("POST", url, form);
     await loadSession(p);
+    Object.assign(S, { dataFile: file, dismissed: [], dataTab: "advice", search: "", draftNew: null });
     if (p.report) toast(reportText(p.report));
-    await setStep(S.active ? (active().summary ? "results" : "design") : "new");
+    await setStep(S.active ? (active().summary ? "results" : "design") : "data");
   } catch (err) {
     if ($("#homeStatus")) $("#homeStatus").textContent = "";
     throw err;
@@ -180,14 +173,14 @@ async function loadConfig(file) {
   const p = await api("POST", `/api/session/${S.sid}/config`, { experiments: config.experiments, recodes: config.recodes || [] });
   await loadSession(p);
   toast(reportText(p.report));
-  await setStep(S.active ? "design" : "new");
+  await setStep(S.active ? "design" : "data");
 }
 
 async function undo(entry) {
   const p = await api("POST", `/api/session/${S.sid}/undo${entry ? `?entry_id=${entry}` : ""}`);
   await loadSession(p);
   let step = S.step;
-  if (!active()) step = "new";
+  if (!active()) step = "data";
   else if (step === "new") step = active().summary ? "results" : "design";
   else if (["check", "results"].includes(step) && !active().summary) step = "design";
   await setStep(step);
@@ -199,6 +192,7 @@ export const undoLast = () => { const id = S.history[0]?.id; return { label: "De
 // ---------- Descargas ----------
 const stem = () => S.filename.replace(/\.[^.]+$/, "") || "cojoint";
 function exportRows(x) {
+  if (S.step === "data") return exploreRows();
   if (x.tab === "tables") {
     return $$("table[data-export]").flatMap((t) => {
       const heads = $$("thead th", t).map((h) => h.textContent);
@@ -210,7 +204,7 @@ function exportRows(x) {
   return x.effects.results.flatMap((r) => r.plot_rows.map((row) => {
     const c = r.coefficients.find((k) => k.attribute === row.attribute && k.level === row.level);
     return {
-      ...(r.scale === "outcome" || r.scale === "share" ? { Resultado: r.outcome_label } : {}), ...(r.scale === "share" ? { "Respuesta que cuenta": r.outcome_coding.positive } : {}), Atributo: row.attribute_label, Nivel: row.level,
+      ...(r.group ? { Grupo: r.group } : {}), ...(r.scale === "outcome" || r.scale === "share" ? { Resultado: r.outcome_label } : {}), ...(r.scale === "share" ? { "Respuesta que cuenta": r.outcome_coding.positive } : {}), Atributo: row.attribute_label, Nivel: row.level,
       Referencia: !c ? "(es la referencia)" : c.continuous ? "(atributo numérico)" : c.baseline, [r.scale === "logodds" ? "Log-odds" : "AMCE"]: row.estimate,
       ...(r.scale === "logodds" ? { OR: row.odds_ratio ?? 1 } : {}),
       "Error estándar": c?.std_err ?? null, "IC 95% inferior": row.ci_low, "IC 95% superior": row.ci_high, p: row.p_value,
@@ -221,7 +215,7 @@ function exportRows(x) {
 const go = (url) => { const a = Object.assign(document.createElement("a"), { href: url, download: "" }); document.body.append(a); a.click(); a.remove(); };
 async function doDownload(what) {
   const x = active();
-  const name = x ? `${stem()}_${x.info.name}_${x.tab === "tables" ? "descriptivos" : "efectos"}`.replace(/[\\/:*?"<>|]+/g, "-") : stem();
+  const name = S.step === "data" ? `${stem()}_${S.explore?.column || "datos"}${S.explore?.by ? `_por_${S.explore.by}` : ""}`.replace(/[\\/:*?"<>|]+/g, "-") : x ? `${stem()}_${x.info.name}_${x.tab === "tables" ? "descriptivos" : "efectos"}`.replace(/[\\/:*?"<>|]+/g, "-") : stem();
   if (what === "project") return go(`/api/session/${S.sid}/project`);
   if (what === "config") return download(new Blob([JSON.stringify(await api("GET", `/api/session/${S.sid}/config`), null, 2)], { type: "application/json" }), `${stem()}_configuracion.json`);
   if (what.startsWith("data-")) return go(`/api/${x.info.kind === "vignette" ? "vignette" : "reshape"}/${S.sid}/${x.info.id}/download?format=${what.slice(5)}`);
@@ -230,7 +224,7 @@ async function doDownload(what) {
   if (what === "table-png") {
     for (const r of x.effects.results) {
       const t = effectCells(r);
-      await savePng(tableMarkup(t.headers, t.rows), `${name}_tabla${x.effects.results.length > 1 ? `_${r.outcome_label}` : ""}`);
+      await savePng(tableMarkup(t.headers, t.rows), `${name}_tabla${x.effects.results.length > 1 ? `_${r.group || r.outcome_label}`.replace(/[\\/:*?"<>|]+/g, "-") : ""}`);
     }
     return undefined;
   }
@@ -257,6 +251,7 @@ function recodeDialog() {
       await api("POST", `/api/columns/${S.sid}/recode`, { source_column: v("rcFrom"), new_column: v("rcName"), new_label: v("rcName"), operator: v("rcOp"), threshold: Number(v("rcValue")), true_label: v("rcYes") || "Sí", false_label: v("rcNo") || "No" });
       await refresh();
       for (const x of Object.values(S.exps)) x.extra = null;
+      S.dataTab = "variables";
       await setStep("data");
       toast("Variable creada.");
     },
@@ -289,7 +284,7 @@ async function otherFileDialog(x, file, forWeight) {
         if (!x.extra) await enterDesign(x);
         x.draft.weight_column = r.added[0];
         await changed(x);
-      } else await setStep("data");
+      } else { S.dataTab = "variables"; await setStep("data"); }
       toast(`Añadido. Coinciden ${int(r.n_matched)} de ${int(r.n_rows)} filas.`, undoLast());
     },
   });
@@ -297,15 +292,15 @@ async function otherFileDialog(x, file, forWeight) {
 
 // ---------- Acciones ----------
 const acts = {
-  ...designActs, ...checkActs, ...resultActs,
+  ...dataActs, ...designActs, ...checkActs, ...resultActs,
   "goto-step": (_x, el) => setStep(el.dataset.step),
   "open-exp": (_x, el) => { S.active = el.dataset.id; return setStep(active().summary ? (["check", "results", "design"].includes(S.step) ? S.step : "results") : "design"); },
-  new: () => { S.draftNew = null; return setStep("new"); },
+  new: (_x, el) => { S.draftNew = el.dataset.column ? { shape: null, where: null, filter: { column: el.dataset.column, values: [el.dataset.value] } } : null; return setStep("new"); },
   pick: (_x, el) => { S.draftNew[el.dataset.key] = el.dataset.v; render(); },
   create: async () => {
     const n = S.draftNew;
     const kind = n.shape === "vignette" ? "vignette" : n.where === "other" ? "conjoint_design" : "conjoint";
-    const e = await api("POST", `/api/experiments/${S.sid}`, { name: $("#newName").value.trim() || `Experimento ${S.order.length + 1}`, kind });
+    const e = await api("POST", `/api/experiments/${S.sid}`, { name: $("#newName").value.trim() || `Experimento ${S.order.length + 1}`, kind, sample_filter: n.filter || null });
     await hydrate(e.id);
     S.order.push(e.id);
     S.active = e.id;
@@ -341,7 +336,7 @@ const acts = {
     S.order = S.order.filter((id) => id !== t.info.id);
     delete S.exps[t.info.id];
     await refresh();
-    if (S.active === t.info.id) { S.active = S.order[0] || null; await setStep(S.active ? "design" : "new"); } else render();
+    if (S.active === t.info.id) { S.active = S.order[0] || null; await setStep(S.active && S.step !== "data" ? "design" : "data"); } else render();
     toast(`«${t.info.name}» eliminado.`, undoLast());
   },
   sample: async (_x, el) => {
@@ -370,7 +365,7 @@ const acts = {
   }),
 };
 const changes = {
-  ...designChanges, ...checkChanges, ...resultChanges,
+  ...dataChanges, ...designChanges, ...checkChanges, ...resultChanges,
   "data-file": (_x, el) => (el.files[0] ? openFile("/api/upload", el.files[0]) : undefined),
   "project-file": (_x, el) => (el.files[0] ? openFile("/api/project/open", el.files[0]) : undefined),
   "other-file": (x, el) => (el.files[0] ? otherFileDialog(x, el.files[0], el.dataset.for === "weight") : undefined),
@@ -393,7 +388,7 @@ document.addEventListener("change", (e) => {
 document.addEventListener("input", (e) => {
   if (e.target.dataset.input !== "search") return;
   const q = e.target.value.toLowerCase();
-  if (S.step === "data") S.search = e.target.value; else active().search = e.target.value;
+  if (S.step === "data" && S.dataTab === "variables") S.search = e.target.value; else active().search = e.target.value;
   $$("[data-search]").forEach((n) => { n.hidden = !n.dataset.search.includes(q); });
 });
 // Los apartados recuerdan si están abiertos aunque la página se vuelva a pintar.

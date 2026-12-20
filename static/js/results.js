@@ -214,7 +214,10 @@ async function loadEffects(x) {
   if (!attributes.length) { x.effectsError = "Marca al menos un atributo en «Opciones»."; return; }
   if (multiple(x) && !x.outcomes.length) return;
   try {
-    if (isChoice(x)) x.effects = { results: [await api("POST", `/api/amce/${S.sid}/${x.info.id}`, { method: x.method, attributes, baselines: x.baselines })], skipped: [] };
+    if (x.groupBy && !multiple(x)) {
+      const g = await api("POST", `/api/groups/${S.sid}/${x.info.id}`, { column: x.groupBy, method: x.method, attributes, baselines: x.baselines });
+      x.effects = { ...g, skipped: g.skipped.map((s) => ({ outcome_label: s.group, reason: s.reason })) };
+    } else if (isChoice(x)) x.effects = { results: [await api("POST", `/api/amce/${S.sid}/${x.info.id}`, { method: x.method, attributes, baselines: x.baselines })], skipped: [] };
     else if (multiple(x)) x.effects = await api("POST", `/api/vignette/${S.sid}/${x.info.id}/battery`, { outcome_columns: x.outcomes, attributes, baselines: x.baselines });
     else x.effects = { results: [await api("POST", `/api/vignette/${S.sid}/${x.info.id}/estimate`, { attributes, baselines: x.baselines })], skipped: [] };
   } catch (err) {
@@ -252,13 +255,28 @@ function optionsFold(x) {
     }).join("")}</tbody></table></div></div></details>`;
 }
 
+// Comparar el mismo efecto entre grupos de personas (mujeres y hombres, tramos de edad…).
+function groupsFold(x) {
+  const skip = new Set([x.draft.respondent_id, x.draft.weight_column, x.draft.outcome_column, ...x.draft.attributes.map((a) => a.column)]);
+  const list = S.columns.filter((c) => !skip.has(c.name)).map((c) => [c.name, S.label(c.name)]);
+  return `<details class="fold" data-fold="groups"${x.folds?.groups ? " open" : ""}><summary>Comparar entre grupos de personas<span>${x.groupBy ? esc(S.label(x.groupBy)) : "todas juntas"}</span></summary><div class="fold__body">
+    <p class="muted">Calcula los efectos en cada grupo, por ejemplo por sexo, y comprueba si son distintos. Una cantidad como la edad se parte en tres tramos.</p>
+    <label class="field"><span>Separar por</span><select data-chg="group-by">${optionList([["", "Todas juntas"], ...list], x.groupBy || "")}</select></label></div></details>`;
+}
+function groupsCard(e) {
+  const p = (v) => `p ${v < 0.001 ? "< 0,001" : `= ${fmtP(v)}`}`;
+  const rows = e.test.map((t) => `<li>${t.p_value < 0.05 ? `El efecto de <strong>${esc(t.label)}</strong> no es igual en todos los grupos (${p(t.p_value)}).` : `<strong>${esc(t.label)}</strong>: no se aprecia que el efecto cambie (${p(t.p_value)}).`}</li>`).join("");
+  return `<section class="card about"><h2>¿Cambia el efecto según «${esc(e.label)}»?</h2>${rows ? `<ul>${rows}</ul><p class="muted" style="margin-top:8px">Cada prueba compara todos los niveles del atributo a la vez. Que un efecto sea significativo en un grupo y no en otro no basta para decir que son distintos: fíjate en esta prueba.</p>` : `<p>No hay dos grupos con datos suficientes para compararlos.</p>`}${e.n_without_group ? `<p class="muted">${plural(e.n_without_group, "fila no tiene", "filas no tienen")} ese dato y no cuentan.</p>` : ""}</section>`;
+}
+
 const LEGEND = `<div class="legend">
   <button type="button" data-act="color" data-v="sig" title="Cambiar el color"><i style="border-color:var(--chart-sig);background:var(--chart-sig)"></i>Significativo</button>
   <button type="button" data-act="color" data-v="nonsig" title="Cambiar el color"><i style="border-color:var(--chart-nonsig)"></i>No significativo</button>
   <button type="button" data-act="color" data-v="baseline" title="Cambiar el color"><i style="border-color:var(--chart-baseline);background:var(--chart-baseline)"></i>Referencia</button>
   <button type="button" class="link" data-act="reset-colors">Colores originales</button></div>`;
 
-const titleOf = (r) => (r.scale === "logodds" ? "Logit condicional" : r.scale === "share" ? `AMCE sobre «${r.outcome_label}»: % que responde «${r.outcome_coding.positive}»` : r.scale === "outcome" ? `AMCE sobre «${r.outcome_label}»` : "AMCE: qué hace que se elija un perfil");
+const titleOf = (r) => (r.group ? `${r.group}: ${baseTitle(r)}` : baseTitle(r));
+const baseTitle = (r) => (r.scale === "logodds" ? "Logit condicional" : r.scale === "share" ? `AMCE sobre «${r.outcome_label}»: % que responde «${r.outcome_coding.positive}»` : r.scale === "outcome" ? `AMCE sobre «${r.outcome_label}»` : "AMCE: qué hace que se elija un perfil");
 
 export function effectCells(r) {
   const s = SCALES[r.scale];
@@ -274,7 +292,7 @@ export function effectCells(r) {
   return { headers, rows, sig: r.plot_rows.map((row) => row.significant_at_05) };
 }
 
-function effectCard(r) {
+function effectCard(r, shared) {
   const t = effectCells(r);
   const note = (r.weight ? `<p class="muted">Ponderado con «${esc(r.weight.label)}».</p>` : "")
     + (r.outcome_coding?.kind === "ordinal" ? `<p class="muted">Puntuado por orden: ${r.outcome_coding.levels.map((v, i) => `${i + 1} = ${esc(v)}`).join(", ")}. <button type="button" class="link" data-act="ordinal" data-v="${esc(r.outcome_column || "")}" data-on="0">No puntuar</button></p>` : "");
@@ -285,21 +303,21 @@ function effectCard(r) {
     : `${plural(r.n_choice_sets, "elección", "elecciones")} de ${plural(r.n_respondents, "persona", "personas")}${r.r_squared !== undefined ? ` · R² ${fmt(r.r_squared, 3)}` : ` · log-verosimilitud ${fmt(r.log_likelihood, 1)}`}`;
   return `<section class="card"><div class="card__head"><div><h2>${esc(titleOf(r))}</h2><p class="muted">${fit}</p>${note}</div></div>
     <p class="headline">${rich(r.explanation[0].items[0])}</p>
-    <div class="scroll">${effectsChart(r.plot_rows, r.scale, titleOf(r))}</div>${LEGEND}
+    <div class="scroll">${effectsChart(r.plot_rows, r.scale, titleOf(r), shared)}</div>${LEGEND}
     <details class="fold" style="margin:18px 0 0" open><summary>Tabla</summary><div class="fold__body"><div class="scroll"><table><thead><tr>${t.headers.map((h, i) => `<th${i === 1 ? ' class="left"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${t.rows.map((row, k) => `<tr class="${t.sig[k] ? "is-sig" : ""}">${row.map((c, i) => `<td${i === 1 ? ' class="left"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div></details></section>`;
 }
 
 function effectsTab(x) {
   const mode = isChoice(x) ? "" : `<div class="seg" role="group" aria-label="Preguntas" style="margin-bottom:12px">
     <button type="button" data-act="many" data-v="0" aria-pressed="${!multiple(x)}"${x.draft.outcome_column ? "" : " disabled"}>Una pregunta</button><button type="button" data-act="many" data-v="1" aria-pressed="${multiple(x)}">Varias preguntas</button></div>`;
-  const top = mode + (multiple(x) ? pickerFold(x) : "") + optionsFold(x);
-  if (x.effectsError) return `${top}<div class="notice notice--error"><span class="notice__icon">!</span><div><strong>No se ha podido calcular</strong><p>${esc(x.effectsError)}</p></div><div class="notice__side"><button type="button" class="btn btn--sm" data-act="open-options">Abrir opciones</button></div></div>`;
+  const top = mode + (multiple(x) ? pickerFold(x) : groupsFold(x)) + optionsFold(x);
+  if (x.effectsError) return `${top}<div class="notice notice--error"><span class="notice__icon">!</span><div><strong>No se ha podido calcular</strong><p>${esc(x.effectsError)}</p></div><div class="notice__side"><button type="button" class="btn btn--sm" data-act="${x.groupBy ? "all-together" : "open-options"}">${x.groupBy ? "Ver todas juntas" : "Abrir opciones"}</button></div></div>`;
   if (!x.effects) return `${top}<p class="empty">Marca una o varias preguntas para ver cómo cambian.</p>`;
   const skipped = x.effects.skipped.map((s) => noticeHtml({
     severity: "info", title: `«${s.outcome_label}» no se ha calculado`, detail: s.reason,
     how: s.levels?.length ? `Orden que se usaría: ${s.levels.map((v, i) => `${i + 1} = ${v}`).join(", ")}.` : "",
   }, s.levels?.length ? `<button type="button" class="btn btn--sm" data-act="ordinal" data-v="${esc(s.outcome_column)}" data-on="1">Sí, tienen ese orden</button>` : "")).join("");
-  return top + skipped + x.effects.results.map(effectCard).join("");
+  return top + (x.effects.test ? groupsCard(x.effects) : "") + skipped + x.effects.results.map((r) => effectCard(r, x.effects.test ? x.effects.results.flatMap((k) => k.plot_rows) : undefined)).join("");
 }
 
 // ---------- Descriptivos ----------
@@ -381,6 +399,7 @@ export const resultActs = {
     toast(on ? "Las respuestas se puntúan por su orden." : "Ya no se puntúan por su orden.", undoLast());
   },
   tab: async (x, el) => { x.tab = el.dataset.v; render(); await enterResults(x); render(); },
+  "all-together": (x) => { x.groupBy = ""; return recalc(x); },
   method: (x, el) => { x.method = el.dataset.v; return recalc(x); },
   many: (x, el) => { x.many = el.dataset.v === "1"; if (x.many) x.folds = { ...x.folds, outcomes: true }; return recalc(x); },
   "open-options": (x) => { x.folds = { ...x.folds, options: true }; render(); },
@@ -393,7 +412,7 @@ export const resultActs = {
     return recalc(x);
   },
   about: (x) => {
-    const parts = x.tab === "tables" ? [["", x.tables.explanation]] : x.effects.results.map((r) => [x.effects.results.length > 1 ? r.outcome_label : "", r.explanation]);
+    const parts = x.tab === "tables" ? [["", x.tables.explanation]] : x.effects.results.map((r) => [x.effects.results.length > 1 ? r.group || r.outcome_label : "", r.explanation]);
     const section = (list) => list.map((s) => `<section><h3>${esc(s.title)}</h3><ul>${s.items.map((t) => `<li>${rich(t)}</li>`).join("")}</ul></section>`).join("");
     // Con varias preguntas, lo propio de cada una va delante y lo común, una sola vez.
     const body = parts.length === 1 ? section(parts[0][1]) : parts.map(([name, list]) => `<h2>${esc(name)}</h2>${section(list.slice(0, 1))}`).join("") + section(parts[0][1].slice(2));
@@ -409,6 +428,7 @@ export const resultActs = {
   },
 };
 export const resultChanges = {
+  "group-by": (x, el) => { x.groupBy = el.value; return recalc(x); },
   "toggle-attr": (x, el) => { x.off = el.checked ? x.off.filter((n) => n !== el.value) : [...x.off, el.value]; return recalc(x); },
   baseline: (x, el) => { x.baselines[el.dataset.name] = el.value; return recalc(x); },
   multi: (x, el) => { x.multi[Number(el.dataset.i)][el.dataset.key] = el.value; },

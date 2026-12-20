@@ -256,6 +256,26 @@ textarea { font: inherit; font-size: 14px; width: 100%; padding: 8px 10px; borde
 .screen .is-chosen { background: color-mix(in srgb, var(--series-1) 14%, var(--surface-raised)); }
 .screen__pick { display: block; font-size: 12.5px; font-weight: 600; }
 
+/* ---------- Propuestas del primer análisis ---------- */
+.proposal { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 22px; }
+.proposal__body { min-width: 0; }
+.proposal__art svg { width: 100%; height: auto; }
+.proposal__head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.proposal__lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px 24px; margin-bottom: 12px; }
+.proposal__lists > div { min-width: 0; }
+.proposal__lists h3 { font-size: 13.5px; }
+.proposal__lists ul { margin: 4px 0 0; padding-left: 17px; font-size: 13.5px; color: var(--text-secondary); }
+.proposal__lists li { margin-bottom: 3px; }
+.proposal .notice { margin-top: 12px; background: var(--page); }
+.proposal--off { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; background: none; }
+.done { font-weight: 600; font-size: 14px; }
+.files { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; font-size: 14.5px; }
+.files li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: start; }
+.files .chip { justify-self: start; }
+.link--plain { color: var(--text-primary); font-weight: 600; text-align: left; text-decoration-color: var(--baseline); }
+.field--grow { flex: 1 1 200px; }
+.field--grow select { max-width: none; }
+
 /* ---------- Tablas ---------- */
 /* position: lo oculto para lectores de pantalla (.sr) se recorta aquí y no ensancha la página */
 .scroll, .drop, label.link { position: relative; }
@@ -349,6 +369,11 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .empty { padding: 36px 0; color: var(--text-secondary); text-align: center; }
 .busy { color: var(--text-secondary); padding: 24px 0; }
 
+@media (max-width: 620px) {
+  .proposal:not(.proposal--off) { grid-template-columns: minmax(0, 1fr); }
+  .proposal__art { display: none; }
+  .files li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
 @media (max-width: 900px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .side { border-right: 0; border-bottom: 1px solid var(--border); }

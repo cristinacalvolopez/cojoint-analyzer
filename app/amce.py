@@ -174,6 +174,7 @@ def run_ols_amce(
         "weight": weight_info(sub["weight"], sub["respondent_id"]) if weighted else None,
         "baselines": baseline_map,
         "coefficients": format_coefficients(model.params, model.bse, model.pvalues, conf_int, meta),
+        "cov": model.cov_params().loc[[m["column"] for m in meta], [m["column"] for m in meta]].to_numpy(),
     }
 
 
@@ -255,7 +256,7 @@ def fit_conditional_logit(
         set_person[sets] = people
         by_person = np.column_stack([np.bincount(set_person, weights=c, minlength=n_people) for c in (scores * w[:, None]).T])
         cov = bread @ (by_person.T @ by_person) @ bread * n_people / (n_people - 1)
-    return {"params": beta / scale, "bse": np.sqrt(np.diag(cov)) / scale, "llf": llf}
+    return {"params": beta / scale, "bse": np.sqrt(np.diag(cov)) / scale, "cov": cov / np.outer(scale, scale), "llf": llf}
 
 
 def run_clogit_amce(
@@ -299,6 +300,7 @@ def run_clogit_amce(
         "weight": weight_info(sub["weight"], sub["respondent_id"]) if weighted else None,
         "baselines": baseline_map,
         "coefficients": format_coefficients(params, bse, pvalues, pd.DataFrame({0: params - margin, 1: params + margin}), meta),
+        "cov": fit["cov"],
     }
 
 

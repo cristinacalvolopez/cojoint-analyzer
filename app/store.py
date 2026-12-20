@@ -60,6 +60,7 @@ def create_session(df: pd.DataFrame, filename: str, labels: dict[str, str] | Non
         "labels": dict(labels or {}),
         "recodes": [],
         "added_columns": [],  # variables traídas de otro archivo
+        "reshape": None,  # receta para pasar a una fila por persona, si se hizo
         "experiments": {},
         "history": [],
     }
@@ -95,6 +96,7 @@ def record(session_id: str, label: str) -> None:
         "labels": dict(session["labels"]),
         "recodes": list(session["recodes"]),
         "added_columns": list(session["added_columns"]),
+        "reshape": session["reshape"],
         "experiments": {eid: dict(e) for eid, e in session["experiments"].items()},
     }
     session["history"].append({"id": uuid.uuid4().hex[:8], "label": label, "time": time.time(), "snapshot": snapshot})
@@ -159,6 +161,28 @@ def get_added_columns(session_id: str) -> list[dict]:
 def remember_added_column(session_id: str, spec: dict) -> None:
     session = _get_record(session_id)
     session["added_columns"] = [*session["added_columns"], spec]
+
+
+def get_reshape(session_id: str) -> dict | None:
+    return _get_record(session_id)["reshape"]
+
+
+def set_reshaped(session_id: str, df: pd.DataFrame, labels: dict[str, str], spec: dict) -> None:
+    """Sustituye los datos por su versión con una fila por persona. Lo que se
+    había añadido antes pasa a formar parte de la receta."""
+    session = _get_record(session_id)
+    before = {"recodes": session["recodes"], "added_columns": session["added_columns"]}
+    session.update(df=df, labels=dict(labels), recodes=[], added_columns=[], reshape={**spec, "before": before})
+
+
+def cached_advice(session_id: str, compute) -> dict:
+    """El análisis inicial solo se repite si cambian los datos."""
+    session = _get_record(session_id)
+    key, result = session.get("advice", (None, None))
+    if key is not session["df"]:
+        result = compute(session["df"], session["labels"])
+        session["advice"] = (session["df"], result)
+    return result
 
 
 # ---------- Conjuntos (experimentos) ----------

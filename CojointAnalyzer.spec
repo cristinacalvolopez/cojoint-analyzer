@@ -81,7 +81,7 @@ app = BUNDLE(
     info_plist={
         "CFBundleName": "Cojoint Analyzer",
         "CFBundleDisplayName": "Cojoint Analyzer",
-        "CFBundleShortVersionString": "1.1.0",
+        "CFBundleShortVersionString": "1.2.0",
         "NSHighResolutionCapable": True,
         "LSUIElement": False,
     },
